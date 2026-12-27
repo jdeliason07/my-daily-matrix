@@ -1,4 +1,8 @@
 import {jsonEq, mergeStores} from '/merge.js'
+import {arrive, buzz, calm, createSparks, keepPlaces, middle, move, pressable, roll, stretchy, SOFT} from '/alive.js'
+import {glyph} from '/glyphs.js'
+import {createPile} from '/pile.js'
+import {createSky} from '/scene.js'
 import {createDemo} from '/tour.js'
 import {createPlanner} from '/plan.js'
 import {currentPlan} from '/plan-logic.js'
@@ -44,7 +48,6 @@ function icon(path) {
   return svg
 }
 const CHECK = 'M5 12.8 10 17.500 19.500 7'
-const LEAF = 'M5 20C6 13 9 9 15 7M7.500 16.500C5 9 11 4 20 4c0 9-5 14.500-12.500 12.500z'
 
 // The circle someone just checked, so its redraw can animate the fill once.
 let justChecked = ''
@@ -103,10 +106,13 @@ const removeById = (list, id) => {
 
 function show(screen) {
   for (const id of ['boot', 'setup', 'gate', 'app']) $(id).hidden = id !== screen
+  if (screen !== 'app') placeSun()
 }
 
 function showGate() {
   closeLightbox()
+  closeTask()
+  closeRoom(true)
   planner.suspend()
   show('gate')
   $('login').hidden = !config.password
@@ -263,28 +269,183 @@ function change(edit) {
   queueSave()
 }
 
-/* ---------- folds ---------- */
+/* ---------- the sky, the sun and everything they answer to ---------- */
 
-const mobile = matchMedia('(max-width: 720px)')
-const foldState = {}
+const sky = createSky($('sky'))
+const sparks = createSparks($('fx'))
+const headline = stretchy($('headline'))
+const phone = matchMedia('(max-width: 860px)')
+const daylight = () => sky.set({day: document.documentElement.dataset.theme === 'light' ? 1 : 0})
+document.documentElement.addEventListener('daynight', () => {
+  daylight()
+  sky.kick(0.8)
+})
+daylight()
 
-function applyFolds() {
-  for (const el of document.querySelectorAll('[data-fold]')) {
-    const open = !mobile.matches || !!foldState[el.dataset.fold]
-    el.classList.toggle('open', open)
-    const btn = el.querySelector('.fold-btn')
-    btn.setAttribute('aria-expanded', String(open))
-    btn.tabIndex = mobile.matches ? 0 : -1
+// The rays turn around the sun button, wherever the page has put it.
+function placeSun() {
+  const sun = $('plan-btn')
+  if ($('app').hidden || !sun.offsetWidth) return sky.place(0.5, -0.04, 0.16)
+  const r = sun.getBoundingClientRect()
+  const ground = $('ground').getBoundingClientRect()
+  sky.place((r.left + r.width / 2) / innerWidth, 1 - (r.top + r.height / 2) / innerHeight, Math.max(0.02, Math.min(0.5, 1 - (ground.bottom - ground.height * 0.5) / innerHeight)))
+}
+
+// Finishing something sends its light to the sun, and the whole ground feels it land.
+function celebrate(from, big = false) {
+  const sun = $('plan-btn')
+  buzz(big ? [20, 40, 20, 40, 60] : 18)
+  sparks.burst(from, {count: big ? 60 : 20, power: big ? 720 : 400})
+  sparks.fly(from, middle(sun), () => {
+    sky.kick(big ? 1.3 : 0.7)
+    move(sun, [{scale: '1'}, {scale: '1.28'}, {scale: '1'}], {duration: 700})
+    pile.cheer(big ? 1.2 : 0.45)
+    if (big) {
+      headline.wave()
+      sparks.burst(middle(sun), {count: 70, power: 900})
+    }
+  })
+}
+
+// A goal reached.
+function reach(event, edit) {
+  celebrate(middle(event.currentTarget), true)
+  change(edit)
+}
+
+/* ---------- rooms: each stone opens into one ---------- */
+
+const ROOMS = {
+  ideas: 'Ideas', habits: 'Habits', priorities: 'Priorities', roles: 'Roles', quarterly: 'Quarter', goals: 'Goals', mission: 'Mission',
+  accomplished: 'Wins', vision: 'Vision', bucket: 'Bucket',
+}
+const roomEl = key => document.querySelector(`.room[data-room="${key}"]`)
+const titles = Object.fromEntries(Object.keys(ROOMS).map(key => {
+  const h2 = roomEl(key).querySelector('h2')
+  const title = stretchy(h2)
+  if (h2.textContent) title.write(h2.textContent)
+  // The room's symbol lives in it, and likes to be poked.
+  roomEl(key).querySelector('.room-head').append(button('mascot', glyph(key), event => {
+    const el = event.currentTarget
+    buzz(12)
+    title.wave()
+    sparks.burst(middle(el), {count: 16, power: 380})
+    move(el, [{rotate: '0deg', scale: '1'}, {rotate: '-20deg', scale: '1.3'}, {rotate: '360deg', scale: '1'}], {duration: 1000})
+  }, {'aria-label': `${ROOMS[key]}: say hello`}))
+  return [key, title]
+}))
+const stones = Object.fromEntries(Object.entries(ROOMS).map(([key, name]) => [key, button('stone', [glyph(key), h('b', {}, name), h('i', {class: 'badge', hidden: true})], () => openRoom(key), {'data-room': key})]))
+const pile = createPile($('stones'), {sunSize: () => $('plan-btn').offsetWidth})
+let room = ''
+
+// Whatever fills the screen lets everything under it hold still, so nothing unseen costs battery or frames.
+let hiding
+function coverHome(value, after = 900) {
+  clearTimeout(hiding)
+  sky.rest(value)
+  pile.rest(value)
+  if (value) hiding = setTimeout(() => $('home').classList.add('away'), after)
+  else $('home').classList.remove('away')
+}
+
+function setCount(key, n, word = '') {
+  const badge = stones[key].querySelector('.badge')
+  badge.hidden = !n
+  roll(badge, n)
+  stones[key].setAttribute('aria-label', n ? `${ROOMS[key]}, ${n} ${word}`.trim() : ROOMS[key])
+}
+
+const neighbor = (key, by) => {
+  const keys = Object.keys(ROOMS)
+  return keys[(keys.indexOf(key) + by + keys.length) % keys.length]
+}
+const roomNav = h('nav', {class: 'room-nav', 'aria-label': 'Rooms', hidden: true})
+$('rooms').append(roomNav)
+
+function drawRoomNav() {
+  const step = by => button('ball', by < 0 ? '←' : '→', event => openRoom(neighbor(room, by), event.currentTarget), {'aria-label': `${by < 0 ? 'Back to' : 'On to'} ${ROOMS[neighbor(room, by)]}`, 'data-k': `room${by}`})
+  paint(roomNav, step(-1), button('btn home-btn', 'Home', () => closeRoom(), {'data-k': 'room-home'}), step(1))
+}
+
+// The room grows out of whatever was touched.
+function openRoom(key, from = stones[key]) {
+  if (room === key) return
+  const last = room && roomEl(room)
+  const el = roomEl(key)
+  room = key
+  for (const other of document.querySelectorAll('.room')) other.classList.toggle('under', other !== el)
+  el.hidden = false
+  el.scrollTop = 0
+  roomNav.hidden = false
+  drawRoomNav()
+  $('home').inert = true
+  buzz(10)
+  const [x, y] = from?.offsetWidth ? middle(from) : [innerWidth / 2, innerHeight]
+  const reach = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))
+  const opening = move(el, [{clipPath: `circle(${(from?.offsetWidth ?? 60) / 2}px at ${x}px ${y}px)`}, {clipPath: `circle(${reach + 40}px at ${x}px ${y}px)`}], {duration: 720, easing: 'cubic-bezier(.62,.02,.12,1)'})
+  const covered = () => {
+    if (last && last !== roomEl(room)) last.hidden = true
+    if (room) coverHome(true, 0)
+  }
+  if (opening) opening.finished.then(covered, () => {})
+  else covered()
+  pile.rest(true)
+  titles[key].enter(140)
+  move(el.querySelector('.mascot'), [{scale: '0', rotate: '-140deg'}, {scale: '1', rotate: '0deg'}], {delay: 320, duration: 1000})
+  arrive([...el.querySelectorAll('.room-head > :not(h2, .mascot), .room-head ~ form, .room-head ~ .trend')], {delay: 220})
+  arrive(el.querySelectorAll('[data-in]'), {delay: 280})
+  if (key === 'accomplished') fillJar()
+  el.querySelector('h2').tabIndex = -1
+  el.querySelector('h2').focus({preventScroll: true})
+}
+
+function closeRoom(now = false) {
+  if (!room) return
+  const key = room
+  const el = roomEl(key)
+  room = ''
+  coverHome(false)
+  $('home').inert = false
+  roomNav.hidden = true
+  const [x, y] = middle(stones[key])
+  const reach = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))
+  const closing = now ? null : move(el, [{clipPath: `circle(${reach}px at ${x}px ${y}px)`}, {clipPath: `circle(0px at ${x}px ${y}px)`}], {duration: 480, easing: 'cubic-bezier(.6,0,.3,1)', fill: 'both'})
+  const gone = () => {
+    closing?.cancel()
+    if (room !== key) el.hidden = true
+    move(stones[key].querySelector('.glyph'), [{scale: '.3'}, {scale: '1'}])
+  }
+  if (closing) closing.finished.then(gone, () => {})
+  else gone()
+  stones[key].focus({preventScroll: true})
+  pile.cheer(0.25)
+}
+
+/* ---------- the four groups: one opens, the others fold ---------- */
+
+const GROUPS = {1: 'Do now', 2: 'Schedule', 3: 'Delegate', 4: 'Drop'}
+let group = 0 // which one is open; 0 is all four alike
+const showsRows = q => group === q || (!group && !phone.matches)
+
+function shapeGroups() {
+  const box = $('matrix')
+  box.dataset.open = String(group)
+  for (const el of box.querySelectorAll('.q')) {
+    const q = Number(el.dataset.q)
+    const row = Math.ceil(q / 2) === Math.ceil(group / 2)
+    const column = q % 2 === group % 2
+    const open = showsRows(q)
+    el.dataset.shape = open ? 'open' : !group ? 'even' : row ? 'thin' : column ? 'flat' : 'tiny'
+    el.querySelector('.qhead').setAttribute('aria-expanded', String(open))
+    el.querySelector('.qbody').inert = !open
   }
 }
 
-function expandFold(key) {
-  foldState[key] = true
-  applyFolds()
-}
-
-function setMeta(key, text) {
-  document.querySelector(`[data-fold="${key}"] .fold-meta`).textContent = text || 'None'
+function openGroup(q) {
+  group = group === q ? 0 : q
+  buzz(8)
+  shapeGroups()
+  if (group) arrive($(`q${group}`).querySelectorAll('.task'), {from: 'translateX(-30px) scale(.8)', step: 38, delay: 120})
 }
 
 /* ---------- shared pieces ---------- */
@@ -357,25 +518,49 @@ function tagChips(kinds, item, key, find) {
 
 function linksLine(match) {
   const {text, cold} = linkText(linkCounts(store, match, today()))
-  return h('div', {class: `links${cold ? ' cold' : ''}`}, text.split(/(\d+)/).map((s, i) => (i % 2 ? h('b', {}, s) : s)))
+  return h('div', {class: `links${cold ? ' cold' : ''}`}, text.split(' · ').map(part => h('span', {}, part.split(/(\d+)/).map((s, i) => (i % 2 ? h('b', {}, s) : s)))))
 }
 
-/* ---------- header ---------- */
+/* ---------- the day, in a word and a sentence ---------- */
 
 function greet() {
   const {hour} = denverParts(now())
   const part = hour < 5 ? 'night' : hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening'
   const day = today()
-  $('today').textContent = `${day.toLocaleDateString('en-US', {weekday: 'long'})} ${part}, ${day.toLocaleDateString('en-US', {month: 'long', day: 'numeric'})}`
+  headline.write(day.toLocaleDateString('en-US', {weekday: 'long'}))
+  return phone.matches ? formatShort(day) : `${day.toLocaleDateString('en-US', {month: 'long', day: 'numeric'})}, ${part}`
 }
+
+const habitsLeft = () => store.habits.filter(x => !store.habitlog[todayISO()]?.done?.[x.id]).length
 
 function renderHeader() {
   const day = today()
-  greet()
   const {doNow, open} = openCounts(store.tasks, day)
-  $('s-now').textContent = doNow
-  $('s-open').textContent = open
+  const left = habitsLeft()
+  const sentence = $('sentence')
+  if (!sentence.children.length) {
+    const say = (id, onclick) => h('button', {type: 'button', class: 'tell', id, onclick}, h('b', {}), h('span', {}))
+    sentence.append(
+      say('s-now', () => { group = 0; openGroup(1) }), say('s-open', () => { group = 1; openGroup(1) }),
+      say('s-habits', () => arrive(document.querySelectorAll('#today-habits .seed'), {from: 'translateY(-30px) rotate(-14deg)', step: 60})))
+  }
+  $('date').textContent = greet()
+  const write = (id, n, words) => {
+    roll($(id).firstChild, n)
+    $(id).lastChild.textContent = words
+  }
+  write('s-now', doNow, 'to do now')
+  write('s-open', open, 'open')
+  $('s-habits').hidden = !store.habits.length
+  write('s-habits', left, left === 1 ? 'habit left' : 'habits left')
 
+  // The sun rises with what is finished today.
+  const finished = store.tasks.filter(t => t.done && t.doneOn === todayISO()).length + store.habits.length - left
+  sky.set({done: finished / Math.max(1, finished + doNow + left)})
+  renderTrend(day)
+}
+
+function renderTrend(day) {
   const svg = (tag, attrs, text) => {
     const el = document.createElementNS('http://www.w3.org/2000/svg', tag)
     for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v)
@@ -388,10 +573,7 @@ function renderHeader() {
   const bars = weeks.map((week, i) => {
     const stat = weekShare(store, week)
     const tall = stat.pct == null ? 0 : Math.max(2, stat.pct * height)
-    const bar = svg('rect', {
-      x: (i * (132 - 16) / 5).toFixed(1), y: (base - tall).toFixed(1), width: 16, height: tall.toFixed(1), rx: 4,
-      style: `stroke:none;fill:var(${i === 5 ? '--chart-now' : '--chart'})`,
-    })
+    const bar = svg('rect', {x: (i * (132 - 18) / 5).toFixed(1), y: (base - tall).toFixed(1), width: 18, height: tall.toFixed(1), rx: 3.5, class: i === 5 ? 'now' : ''})
     const when = `Week of ${formatShort(parseDay(week))}: `
     bar.append(svg('title', {}, when + (stat.n
       ? `${Math.round(stat.pct * 100)}% of ${stat.n} finished ${stat.n === 1 ? 'task was' : 'tasks were'} Q2`
@@ -399,11 +581,7 @@ function renderHeader() {
     return bar
   })
   const target = base - Q2_TARGET * height
-  $('s-trend').replaceChildren(
-    ...bars,
-    svg('line', {x1: 0, x2: 132, y1: base + 0.5, y2: base + 0.5, style: 'stroke:var(--line)'}),
-    svg('line', {x1: 0, x2: 132, y1: target, y2: target, 'stroke-dasharray': '2 3', style: 'stroke:var(--muted)'}),
-  )
+  $('s-trend').replaceChildren(...bars, svg('line', {x1: 0, x2: 132, y1: target, y2: target, 'stroke-dasharray': '2 3'}))
   $('s-q2').textContent = q2Label(weekShare(store, weeks[5]))
 }
 
@@ -419,13 +597,16 @@ function ideaWhen(idea) {
   return idea.createdOn ? formatShort(parseDay(idea.createdOn)) : ''
 }
 
+// The same small tilt every time for the same thing.
+const lean = id => (([...String(id)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 997, 7) % 50) / 10 - 2.5).toFixed(1)
+
 function renderIdeas() {
   const n = store.ideas.length
   $('idea-count').textContent = `${n} saved`
-  setMeta('ideas', n && `${n} saved`)
+  setCount('ideas', n, 'saved')
   if (!n) return paint($('ideas-body'), h('div', {class: 'blank'}, 'Nothing here yet. Drop a thought as soon as it shows up.'))
   paint($('ideas-body'), h('ul', {class: 'idea-list'}, store.ideas.map(({id, text, ...idea}) => {
-    const li = h('li', {class: 'idea'},
+    const li = h('li', {class: 'idea', 'data-in': true, 'data-flip': `idea:${id}`, style: `--lean:${lean(id)}deg`},
       h('div', {class: 'idea-text'}, text, h('span', {class: 'idea-when'}, ideaWhen(idea))),
       h('div', {class: 'act'},
         iconButton('✎', 'Edit idea', () => openEditor(el => li.replaceChildren(el), {
@@ -445,15 +626,19 @@ function renderIdeas() {
   })))
 }
 
+function keepIdea(text) {
+  const idea = {id: uniqueListId('idea', store.ideas), text, createdAt: now().toISOString(), createdOn: todayISO()}
+  return optimistic(() => store.ideas.unshift(idea), () => removeById(store.ideas, idea.id))
+}
+
 async function addIdea() {
   const input = $('idea-text')
   const text = input.value.trim()
   if (!text) return
-  const idea = {id: uniqueListId('idea', store.ideas), text, createdAt: now().toISOString(), createdOn: todayISO()}
   input.value = ''
   input.focus()
-  const saved = await optimistic(() => store.ideas.unshift(idea), () => removeById(store.ideas, idea.id))
-  if (!saved && !input.value) input.value = text
+  sparks.burst(middle(input), {count: 14, power: 300})
+  if (!(await keepIdea(text)) && !input.value) input.value = text
 }
 
 /* ---------- tasks ---------- */
@@ -486,40 +671,46 @@ function setTaskDone(task, done) {
   }
 }
 
-function taskRow(task, day) {
+function taskRow(task, day, i) {
   const {id} = task
-  const edit = fn => () => change(() => {
-    const target = byId(store.tasks, id)
-    if (target) fn(target)
-  })
   const due = dueLabel(task.due, day)
-  const ranked = store.priorities.length > 0
-  const why = [!ranked && task.project, task.reason].filter(Boolean).join(' · ')
-  return h('li', {class: `task${task.done ? ' done' : ''}`, 'data-id': id},
-    h('input', {type: 'checkbox', checked: !!task.done, 'aria-label': `Done: ${task.title}`, 'data-k': `${id}:done`,
-      onchange: event => {
-        const {checked} = event.target
-        if (checked) justChecked = `${id}:done`
-        edit(t => setTaskDone(t, checked))()
-      }}),
-    h('div', {class: 'tt'}, h('span', {}, task.title), why && h('span', {class: 'why'}, why)),
-    h('div', {class: 'meta'},
-      due && h('span', {class: `due${!task.done && urgent(task, day) ? ' hot' : ''}`}, due),
-      store.roles.length > 0 && button(`chip${TAGS.role.name(task.role) ? '' : ' unset'}`, TAGS.role.name(task.role) || 'No role',
-        edit(t => { t.role = cycle(TAGS.role.values(), t.role ?? '') }), {title: 'Change role', 'data-k': `${id}:role`}),
-      button('chip', areaName(task.area), edit(t => { t.area = cycle(AREA_CYCLE, t.area) }),
-        {title: 'Change life area', 'data-k': `${id}:area`}),
-      ranked && button(`chip${task.project ? '' : ' unset'}`, task.project || 'No priority',
-        edit(t => { t.project = cycle(TAGS.priority.values(), t.project ?? '') }), {title: 'Change priority', 'data-k': `${id}:priority`})),
-    h('div', {class: 'act'},
-      iconButton('⇅', task.important === false ? 'Mark important' : 'Mark not important', edit(t => {
-        t.important = t.important === false
-        t.reason = t.important ? 'Marked important by you' : 'Marked not important by you'
-      }), {'data-k': `${id}:flip`}),
-      iconButton('✕', 'Remove task', edit(t => {
-        if (t.done) dropCompleted(t)
-        removeById(store.tasks, id)
-      }))))
+  const row = h('li', {class: `task${task.done ? ' done' : ''}`, 'data-id': id, 'data-flip': `task:${id}`, style: `--i:${Math.min(i, 9)}`},
+    h('input', {type: 'checkbox', checked: !!task.done, 'aria-label': `Done: ${task.title}`, 'data-k': `${id}:done`, onchange: event => finish(id, event.target.checked, middle(event.target))}),
+    button('tt', [h('span', {}, task.title), due && h('em', {class: `due${!task.done && urgent(task, day) ? ' hot' : ''}`}, due)], event => openTask(id, event.currentTarget.closest('.task')),
+      {'aria-label': `Open ${task.title}${due ? `, ${due}` : ''}`, 'data-k': `${id}:open`}))
+  row.addEventListener('pointerdown', event => grab(event, id, row))
+  return row
+}
+
+// Check a task off, or put it back. Either way there is a way back.
+function finish(id, done, from) {
+  const task = byId(store.tasks, id)
+  if (!task || !!task.done === done) return
+  if (done && !justChecked) justChecked = `${id}:done`
+  change(() => setTaskDone(byId(store.tasks, id), done))
+  if (!done) return
+  celebrate(from, dayIsDone())
+  offerUndo(`Done: ${task.title}`, () => change(() => {
+    const target = byId(store.tasks, id)
+    if (target?.done) setTaskDone(target, false)
+  }))
+}
+const dayIsDone = () => openCounts(store.tasks, today()).doNow === 0 && habitsLeft() === 0 && store.habits.length > 0
+
+function removeTask(id) {
+  const i = store.tasks.findIndex(t => t.id === id)
+  if (i < 0) return
+  const kept = clone(store.tasks[i])
+  closeTask()
+  change(() => {
+    if (kept.done) dropCompleted(kept)
+    removeById(store.tasks, id)
+  })
+  offerUndo(`Removed: ${kept.title}`, () => change(() => {
+    if (byId(store.tasks, id)) return
+    store.tasks.splice(i, 0, kept)
+    if (kept.done) store.completedTasks.unshift({title: kept.title, doneOn: kept.doneOn, doneQuadrant: kept.doneQuadrant})
+  }))
 }
 
 function renderMatrix() {
@@ -529,18 +720,302 @@ function renderMatrix() {
     !!a.done - !!b.done || (a.due || '9999').localeCompare(b.due || '9999'))
   const focused = document.activeElement?.dataset?.k
   for (const q of [1, 2, 3, 4]) {
-    document.querySelector(`[data-count="${q}"]`).textContent = buckets[q] || ''
-    document.querySelector(`[data-count="${q}"]`).hidden = !buckets[q]
+    roll(document.querySelector(`[data-count="${q}"]`), buckets[q])
     const rows = shown.filter(t => quadrant(t, day) === q)
     paint($(`q${q}`), rows.length
-      ? h('ul', {}, rows.map(t => taskRow(t, day)))
-      : h('div', {class: 'empty'}, q === 2 ? 'Nothing scheduled yet. This is the quadrant to protect.' : 'Clear.'))
+      ? h('ul', {}, rows.map((t, i) => taskRow(t, day, i)))
+      : h('p', {class: 'empty'}, ['Nothing on fire.', 'Nothing here yet. This is the one to fill.', 'Nothing to hand off.', 'Nothing to let go of.'][q - 1]))
   }
-  // A flipped task lands in another quadrant; keep the keyboard on it.
+  // A task that moved to another group keeps the keyboard on it.
   if (focused && document.activeElement === document.body) {
     [...document.querySelectorAll('.matrix [data-k]')].find(el => el.dataset.k === focused)?.focus({preventScroll: true})
   }
-  setMeta('schedule', buckets[2] && `${buckets[2]} open`)
+  shapeGroups()
+}
+
+/* ---- carrying a task to another group ---- */
+
+let carried = false
+function grab(event, id, row) {
+  if (event.button || event.target.matches('input') || row.closest('.q').dataset.shape !== 'open') return
+  const mouse = event.pointerType === 'mouse'
+  const from = [event.clientX, event.clientY]
+  const box = row.getBoundingClientRect()
+  let ghost = null
+  let over = null
+  let lean = 0
+  const before = group
+  const hold = mouse ? 0 : setTimeout(() => lift(), 280)
+  const still = e => { if (ghost) e.preventDefault() } // the page must not scroll under a carried task
+  function lift() {
+    ghost = h('div', {class: 'carried', style: `width:${Math.min(box.width, 300)}px`}, byId(store.tasks, id)?.title ?? '')
+    document.body.append(ghost)
+    row.classList.add('lifted')
+    $('matrix').classList.add('dropping')
+    group = 0
+    shapeGroups()
+    buzz(20)
+    carry(from[0], from[1])
+    move(ghost, [{scale: '.8'}, {scale: '1'}])
+  }
+  function carry(x, y) {
+    ghost.style.translate = `${x - Math.min(box.width, 300) / 2}px ${y - 30}px`
+    ghost.style.rotate = `${lean}deg`
+    const next = document.elementsFromPoint(x, y).find(el => el.matches?.('.q'))
+    if (next === over) return
+    over?.classList.remove('over')
+    over = next
+    over?.classList.add('over')
+    if (over) buzz(6)
+  }
+  const track = e => {
+    const far = Math.hypot(e.clientX - from[0], e.clientY - from[1])
+    if (!ghost && mouse && far > 6) lift()
+    if (!ghost && !mouse && far > 10) return end()
+    if (!ghost) return
+    lean = Math.max(-14, Math.min(14, lean * 0.7 + (e.movementX || 0) * 0.9))
+    carry(e.clientX, e.clientY)
+  }
+  const end = e => {
+    clearTimeout(hold)
+    removeEventListener('pointermove', track)
+    removeEventListener('pointerup', end)
+    removeEventListener('pointercancel', end)
+    document.removeEventListener('touchmove', still)
+    if (!ghost) return
+    ghost.remove()
+    row.classList.remove('lifted')
+    over?.classList.remove('over')
+    $('matrix').classList.remove('dropping')
+    const q = e?.type === 'pointerup' && over ? Number(over.dataset.q) : 0
+    group = q && before ? q : before
+    shapeGroups()
+    if (q) dropIn(id, q)
+    carried = true // the click that follows letting go is not a tap
+    setTimeout(() => { carried = false }, 60)
+  }
+  addEventListener('pointermove', track)
+  addEventListener('pointerup', end)
+  addEventListener('pointercancel', end)
+  document.addEventListener('touchmove', still, {passive: false})
+}
+
+// Up and down sets importance. Left and right is about the date, so a real deadline is never changed without asking.
+function dropIn(id, q) {
+  const day = today()
+  const task = byId(store.tasks, id)
+  if (!task || quadrant(task, day) === q) return
+  const {due, important, reason} = task
+  const soon = q === 1 || q === 3
+  const matters = q <= 2
+  change(() => {
+    const target = byId(store.tasks, id)
+    if ((target.important !== false) !== matters) Object.assign(target, {important: matters, reason: `Marked ${matters ? '' : 'not '}important by you`})
+    if (soon && !urgent(target, day)) target.due = todayISO()
+  })
+  sparks.burst(middle(document.querySelector(`.q[data-q="${q}"]`)), {count: 10, power: 240})
+  if (!soon && urgent(byId(store.tasks, id), day)) return openTask(id, null, `It’s urgent because of its date (${dueLabel(due, day)}). When should it be due?`)
+  offerUndo(`Moved to ${GROUPS[q]}${soon && due !== todayISO() ? ', due today' : ''}`, () => change(() => Object.assign(byId(store.tasks, id) ?? {}, {due, important, reason})))
+}
+
+/* ---- one task, opened up ---- */
+
+let taskId = ''
+let taskNote = ''
+let rolled = false // the die chose it
+let asking = '' // which of the three folded choices is open
+
+const whens = day => {
+  const saturday = addDays(day, (6 - day.getDay() + 7) % 7 || 7)
+  return [['Today', isoDay(day)], ['Tomorrow', isoDay(addDays(day, 1))], ['Saturday', isoDay(saturday)], ['Next week', isoDay(addDays(weekStart(day), 8))], ['No date', '']]
+    .filter(([, due], i, all) => all.findIndex(([, other]) => other === due) === i)
+}
+
+function openTask(id, from, note = '', byDie = false) {
+  if (carried || !byId(store.tasks, id)) return
+  taskId = id
+  taskNote = note
+  rolled = byDie
+  asking = ''
+  const sheet = $('sheet')
+  sheet.hidden = false
+  $('app').inert = true
+  for (const leaving of sheet.firstElementChild?.getAnimations() ?? []) leaving.cancel() // the last card may still be on its way out
+  drawTask()
+  const card = sheet.firstElementChild
+  const box = card.getBoundingClientRect()
+  const r = from?.getBoundingClientRect?.() ?? $('pick').getBoundingClientRect()
+  move(card, [{transform: `translate(${r.left + r.width / 2 - box.left - box.width / 2}px,${r.top + r.height / 2 - box.top - box.height / 2}px) scale(${Math.max(0.12, r.width / box.width)},${Math.max(0.08, r.height / box.height)})`, borderRadius: '60px'}, {transform: 'none'}], {easing: SOFT, duration: 620})
+  arrive(card.children, {from: 'translateY(26px) scale(.94)', step: 38, delay: 90})
+  card.focus({preventScroll: true})
+}
+
+function closeTask() {
+  if (!taskId) return
+  const id = taskId
+  taskId = ''
+  const sheet = $('sheet')
+  $('app').inert = false
+  const out = move(sheet.firstElementChild, [{transform: 'none', opacity: 1}, {transform: 'translateY(40px) scale(.7)', opacity: 0}], {duration: 200, easing: 'ease-in', fill: 'both'})
+  const gone = () => {
+    if (taskId) return
+    sheet.hidden = true
+    sheet.replaceChildren()
+  }
+  if (out) out.finished.then(gone, gone)
+  else gone()
+  const row = document.querySelector(`.task[data-id="${CSS.escape(id)}"] .tt`)
+  ;(row?.closest('[inert]') ? row.closest('.q').querySelector('.qhead') : row)?.focus({preventScroll: true})
+}
+
+function drawTask() {
+  const task = byId(store.tasks, taskId)
+  if (!task) return closeTask()
+  const day = today()
+  const q = quadrant(task, day)
+  const id = taskId
+  const edit = fn => () => change(() => {
+    const target = byId(store.tasks, id)
+    if (target) fn(target)
+  })
+  const choices = (label, list, value, set) => h('div', {class: 'choices', role: 'group', 'aria-label': label}, h('span', {class: 'asks'}, label),
+    list.map(([text, key]) => button('choice', text, edit(t => set(t, key)), {'aria-pressed': String(value === key), 'data-k': `sheet:${label}:${key}`})))
+  const date = h('input', {type: 'date', 'aria-label': 'Pick a date', 'data-k': 'sheet:date', onchange: edit(t => { t.due = date.value })})
+  date.value = task.due || ''
+  const sheet = $('sheet')
+  sheet.dataset.q = String(q)
+  let card = sheet.firstElementChild
+  if (!card) {
+    card = h('div', {class: 'card', role: 'dialog', 'aria-modal': 'true', tabindex: '-1'})
+    sheet.append(card)
+  }
+  card.setAttribute('aria-label', task.title)
+  const whenBox = choices('When', whens(day), task.due || '', (t, due) => { t.due = due })
+  whenBox.append(date)
+  // Role, life area and priority rest as one button each and open into their choices.
+  const links = [
+    store.roles.length > 0 && ['Role', TAGS.role.name(task.role) || 'No role', [...store.roles.map(r => [r.name, r.id]), ['None', '']], TAGS.role.name(task.role) ? task.role : '', (t, role) => { t.role = role }],
+    ['Life area', areaName(task.area), AREA_CYCLE.map(key => [areaName(key), key]), task.area || 'other', (t, area) => { t.area = area }],
+    store.priorities.length > 0 && ['Priority', task.project || 'No priority', [...store.priorities.map(p => [p, p]), ['None', '']], task.project ?? '', (t, project) => { t.project = project }],
+  ].filter(Boolean)
+  const folded = h('div', {class: 'links-box'},
+    h('div', {class: 'choices'}, links.map(([label, value]) => button('choice link', [h('small', {}, label), h('span', {}, value)], () => {
+      asking = asking === label ? '' : label
+      drawTask()
+      arrive(card.querySelectorAll('.links-box > .choices:last-child .choice'), {from: 'translateY(-30px) scale(.5)', step: 34})
+    }, {'aria-expanded': String(asking === label), 'data-k': `sheet:open:${label}`}))),
+    links.filter(([label]) => label === asking).map(([label, , list, value, set]) => choices(label, list, value, set)))
+  paint(card,
+    h('div', {class: 'card-top'}, h('b', {class: 'where'}, rolled ? 'How about this one?' : GROUPS[q]), button('ball', '✕', closeTask, {'aria-label': 'Close', 'data-k': 'sheet:close'})),
+    h('h2', {}, task.title),
+    (taskNote || task.reason) && h('p', {class: taskNote ? 'note' : 'why'}, taskNote || task.reason),
+    h('div', {class: 'card-main'},
+      button('btn big', task.done ? 'Not done after all' : 'Done', event => {
+        const from = middle(event.currentTarget)
+        const done = !task.done
+        if (done) closeTask()
+        finish(id, done, from)
+      }, {'data-k': 'sheet:done'}),
+      rolled && button('btn quiet', 'Pick another', () => {
+        closeTask()
+        pickOne(id)
+      }, {'data-k': 'sheet:again'})),
+    whenBox,
+    choices('Does it matter?', [['Yes, it matters', true], ['Not really', false]], task.important !== false, (t, important) => {
+      Object.assign(t, {important, reason: important ? 'Marked important by you' : 'Marked not important by you'})
+    }),
+    folded,
+    button('btn quiet out', 'Remove this task', () => removeTask(id), {'data-k': 'sheet:remove'}))
+}
+
+/* ---- the die: something to start on ---- */
+
+function pickOne(not = '') {
+  const day = today()
+  const open = store.tasks.filter(t => !t.done && visible(t, day))
+  const pool = [1, 2, 3, 4].map(q => open.filter(t => quadrant(t, day) === q && (t.id !== not || open.length === 1))).find(list => list.length)
+  if (!pool) {
+    move($('pick'), [{rotate: '0deg'}, {rotate: '720deg'}], {duration: 900})
+    return setStatus('Nothing to pick. Add something first.', 2600)
+  }
+  const chosen = pool[Math.floor(Math.random() * pool.length)]
+  buzz([10, 60, 10, 60, 10, 60, 20])
+  move($('pick'), [{rotate: '0deg', scale: '1'}, {rotate: '540deg', scale: '1.35'}, {rotate: '720deg', scale: '1'}], {duration: 950, easing: 'cubic-bezier(.2,.7,.2,1)'})
+  const dots = [...document.querySelectorAll('.task:not(.done)')].filter(el => el.checkVisibility())
+  dots.forEach((el, i) => move(el, [{translate: '0 0'}, {translate: '0 -9px'}, {translate: '0 0'}], {delay: i * 45, duration: 320, easing: 'ease-in-out'}))
+  setTimeout(() => openTask(chosen.id, $('pick'), '', true), calm.matches ? 0 : 780)
+}
+
+/* ---- undo ---- */
+
+let undoTimer
+function offerUndo(text, back) {
+  const bar = $('undo')
+  clearTimeout(undoTimer)
+  const close = () => { bar.hidden = true }
+  bar.replaceChildren(h('span', {}, text), button('btn', 'Undo', () => {
+    close()
+    back()
+  }))
+  bar.hidden = false
+  move(bar, [{translate: '-50% 160%', scale: '.7'}, {translate: '-50% 0', scale: '1'}])
+  undoTimer = setTimeout(close, 6500)
+}
+
+/* ---- adding: a task, an idea or a someday ---- */
+
+const KINDS = [['task', 'Task'], ['idea', 'Idea'], ['someday', 'Someday']]
+let kind = 'task'
+let when = ''
+
+function drawAdd() {
+  const day = today()
+  const date = h('input', {type: 'date', id: 't-due', 'aria-label': 'Due date (optional)', onchange: () => {
+    when = date.value
+    drawAdd()
+  }})
+  date.value = when
+  const pick = (list, value, set, label) => h('div', {class: 'choices', role: 'group', 'aria-label': label}, list.map(([key, text]) =>
+    button('choice', text, () => {
+      set(key)
+      drawAdd()
+      $('t-title').focus({preventScroll: true})
+    }, {'aria-pressed': String(key === value), 'data-k': `add:${label}:${key}`})))
+  const whenBox = pick(whens(day).map(([text, due]) => [due, text]), when, due => { when = due }, 'Due')
+  whenBox.append(date)
+  paint($('add-more'), h('div', {}, pick(KINDS, kind, next => { kind = next }, 'What is it?'), kind === 'task' && whenBox))
+  $('add').dataset.kind = kind
+  const q = kind === 'task' ? quadrant({due: when, important: true}, day) : 0
+  for (const el of document.querySelectorAll('.q')) el.classList.toggle('aim', Number(el.dataset.q) === q)
+}
+
+async function addSomething() {
+  const input = $('t-title')
+  const text = input.value.trim()
+  if (!text) return
+  const due = $('t-due')?.value ?? when
+  input.value = ''
+  when = ''
+  drawAdd()
+  input.focus()
+  const from = middle(input)
+  let saving
+  if (kind === 'idea') {
+    sparks.fly(from, middle(stones.ideas), () => move(stones.ideas, [{scale: '1'}, {scale: '1.4'}, {scale: '1'}]))
+    saving = keepIdea(text)
+  } else if (kind === 'someday') {
+    sparks.fly(from, middle(stones.bucket), () => move(stones.bucket, [{scale: '1'}, {scale: '1.4'}, {scale: '1'}]))
+    saving = keepSomeday(text, '')
+  } else {
+    const q = quadrant({due, important: true}, today())
+    if (group && group !== q) openGroup(q)
+    sparks.fly(from, middle($(`q${q}`)))
+    saving = addTask(text, due)
+  }
+  if ((await saving) || input.value) return
+  input.value = text
+  when = due
+  drawAdd()
 }
 
 /* ---------- habits ---------- */
@@ -552,12 +1027,52 @@ function toggleHabit(habitId, day) {
   else entry.done[habitId] = true
 }
 
+// A plant that grows with a streak: a seed, then a stem with a leaf for each day, then a flower that keeps opening.
+function plant(days, on) {
+  const tall = days ? Math.min(29, 7 + days * 2.6) : 0
+  const leaves = Array.from({length: Math.min(7, days)}, (_, i) => {
+    const y = 37 - (i + 1) * (tall / (Math.min(7, days) + 0.6))
+    const side = i % 2 ? 1 : -1
+    const size = 5.5 + Math.min(4, days * 0.3) - i * 0.35
+    return `<path class="leaf" style="--i:${i}" d="M20 ${y.toFixed(1)}q${(side * size * 0.4).toFixed(1)} ${(-size).toFixed(1)} ${(side * size * 1.5).toFixed(1)} ${(-size * 0.8).toFixed(1)}q${(-side * size * 0.1).toFixed(1)} ${size.toFixed(1)} ${(-side * size * 1.5).toFixed(1)} ${(size * 0.8).toFixed(1)}z"/>`
+  }).join('')
+  const petals = days >= 7 ? Array.from({length: Math.min(12, 5 + Math.floor((days - 7) / 7))}, (_, i, all) => `<ellipse class="petal" cx="20" cy="${(37 - tall - 4.6).toFixed(1)}" rx="2.300" ry="4.400" transform="rotate(${(360 / Math.min(12, 5 + Math.floor((days - 7) / 7))) * i} 20 ${(37 - tall).toFixed(1)})"/>`).join('') + `<circle class="heart" cx="20" cy="${(37 - tall).toFixed(1)}" r="3"/>` : ''
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', '0 0 40 40')
+  svg.setAttribute('class', `plant${on ? ' on' : ''}`)
+  svg.setAttribute('aria-hidden', 'true')
+  svg.innerHTML = `<g class="sway">${tall ? `<path class="stem" d="M20 38q${days % 2 ? 1.5 : -1.5} ${(-tall / 2).toFixed(1)} 0 ${(-tall).toFixed(1)}"/>` : '<path class="stem" d="M20 38v-8"/><path class="leaf" d="M20 31q-7-1-7-7 7 0 7 7z"/><path class="leaf" d="M20 31q0-6 6-6 0 6-6 6z"/>'}${leaves}${petals}</g><ellipse class="soil" cx="20" cy="38" rx="8" ry="2.4"/>` // numbers only
+  return svg
+}
+
+function tapHabit(habit, iso, el) {
+  const on = !!store.habitlog[iso]?.done?.[habit.id]
+  const from = middle(el)
+  change(() => toggleHabit(habit.id, iso))
+  if (!on) celebrate(from, iso === todayISO() && dayIsDone())
+}
+
+function renderTodayHabits() {
+  const day = today()
+  const iso = isoDay(day)
+  paint($('today-habits'), store.habits.length ? store.habits.map(habit => {
+    const on = !!store.habitlog[iso]?.done?.[habit.id]
+    const n = streak(store.habitlog, habit.id, day)
+    return button(`seed${on ? ' on' : ''}`, [h('span', {class: 'pot'}, plant(n, on), n > 1 && h('b', {}, String(n))), h('span', {class: 'name'}, habit.name)],
+      event => tapHabit(habit, iso, event.currentTarget.firstChild), {'aria-pressed': String(on), 'aria-label': `${habit.name}, today`, 'data-k': `seed:${habit.id}`, 'data-flip': `seed:${habit.id}`})
+  }) : button('seed new', [h('span', {class: 'pot'}, plant(0, false)), h('span', {class: 'name'}, 'Plant a habit')], event => {
+    openRoom('habits', event.currentTarget)
+    editSection('habits')
+  }))
+}
+
 let weeksBack = 0 // which week the grid shows; 0 is this one
 
 function renderHabits() {
   const {habits, habitlog} = store
-  setMeta('habits', habits.length && plural(habits.length, 'habit'))
-  if (!habits.length) return paint($('habits-body'), h('div', {class: 'blank'}, 'No daily habits yet. Use Edit habits to add them.'))
+  setCount('habits', habits.length)
+  renderTodayHabits()
+  if (!habits.length) return paint($('habits-body'), h('div', {class: 'blank'}, 'Nothing planted yet. Tap Edit and write one habit per line.'))
   const day = today()
   const todayIso = isoDay(day)
   const first = addDays(weekStart(day), -7 * weeksBack)
@@ -578,7 +1093,7 @@ function renderHabits() {
       }), h('span')),
       habits.map(habit => {
         const n = streak(habitlog, habit.id, day)
-        return h('div', {class: 'habit'},
+        return h('div', {class: 'habit', 'data-in': true},
           h('div', {class: 'hn'}, habit.name,
             tagChips(['role', 'area', 'priority'], habit, habit.id, () => byId(store.habits, habit.id))),
           days.map(d => {
@@ -586,12 +1101,12 @@ function renderHabits() {
             const on = !!habitlog[iso]?.done?.[habit.id]
             const state = `${on ? ' on' : ''}${iso === todayIso ? ' today' : ''}${iso > todayIso ? ' future' : ''}`
             const key = `${habit.id}:${iso}`
-            return button(`cell${state}`, on ? icon(CHECK) : iso === todayIso ? icon(LEAF) : '', () => {
+            return button(`cell${state}`, on ? icon(CHECK) : '', event => {
               if (!on) justChecked = key
-              change(() => toggleHabit(habit.id, iso))
+              tapHabit(habit, iso, event.currentTarget)
             }, {'aria-label': `${habit.name}, ${formatShort(d)}`, 'aria-pressed': String(on), disabled: iso > todayIso, 'data-k': key})
           }),
-          h('div', {class: 'streak'}, icon(LEAF), h('span', {}, h('b', {}, String(n)), n === 1 ? ' day' : ' days')))
+          h('div', {class: 'streak'}, plant(n, true), h('span', {}, h('b', {}, String(n)), n === 1 ? ' day' : ' days')))
       })))
 }
 
@@ -609,43 +1124,68 @@ function renameList(list, text, fresh) {
 
 function renderPriorities() {
   const {priorities} = store
-  setMeta('priorities', priorities.length ? String(priorities.length) : '')
+  setCount('priorities', priorities.length)
+  const last = priorities.length - 1
+  const shift = (i, by) => change(() => store.priorities.splice(i + by, 0, ...store.priorities.splice(i, 1)))
   paint($('priorities-body'), priorities.length
-    ? h('ol', {class: 'prio'}, priorities.map((name, i) => h('li', {},
-      h('span', {class: 'rank'}, String(i + 1)), h('span', {class: 'pname'}, name), linksLine({priority: name}))))
-    : h('div', {class: 'blank'}, 'No priorities yet. Use Edit to rank what matters most right now.'))
+    // The more it matters, the wider and larger it is set.
+    ? h('ol', {class: 'prio'}, priorities.map((name, i) => h('li', {'data-in': true, 'data-flip': `prio:${name}`, style: `--rank:${last ? (i / last).toFixed(2) : 0}`},
+      h('span', {class: 'rank'}, String(i + 1)), h('span', {class: 'pname'}, name), linksLine({priority: name}),
+      h('div', {class: 'act'},
+        iconButton('↑', `Move ${name} up`, () => shift(i, -1), {disabled: !i, 'data-k': `up:${name}`}),
+        iconButton('↓', `Move ${name} down`, () => shift(i, 1), {disabled: i === last, 'data-k': `down:${name}`})))))
+    : h('div', {class: 'blank'}, 'What matters most right now? Tap Edit and put it on the first line.'))
 }
+
+const unfolded = new Set() // which roles are open
 
 function renderRoles() {
   const {roles, tasks} = store
   const week = weekDays(today())
   $('roles-week').textContent = `${formatShort(parseDay(week[0]))} – ${formatShort(parseDay(week[6]))}`
-  setMeta('roles', roles.length && plural(roles.length, 'role'))
-  if (!roles.length) return paint($('roles-body'), h('div', {class: 'blank'}, 'No roles yet. Use Edit roles to list the hats you wear.'))
+  setCount('roles', roles.length)
+  if (!roles.length) return paint($('roles-body'), h('div', {class: 'blank'}, 'Which hats do you wear? Tap Edit and list them, one per line.'))
   paint($('roles-body'), h('ul', {class: 'roles'}, roles.map(role => {
     const items = role.items ?? []
+    const open = unfolded.has(role.id)
     const list = h('ul', {class: 'role-items'}, items.length
       ? items.map(item => {
         const on = tasks.some(t => !t.done && t.role === role.id && t.title === item)
         return h('li', {}, h('span', {class: 'it'}, item),
-          button('send', on ? 'On matrix' : '→ Matrix', () => addTask(item, '', role.id), {disabled: on}))
+          button('btn send', on ? 'On matrix' : 'Send to matrix', event => {
+            sparks.burst(middle(event.currentTarget), {count: 12, power: 260})
+            addTask(item, '', role.id)
+          }, {disabled: on, 'aria-label': on ? `${item} is on the matrix` : `Send ${item} to the matrix`}))
       })
       : h('li', {class: 'blank'}, 'No goals or to-dos yet.'))
-    return h('li', {class: 'role'},
+    const li = h('li', {class: `role${open ? ' open' : ''}`, 'data-in': true, 'data-flip': `role:${role.id}`},
       h('div', {class: 'role-top'},
-        h('span', {class: 'role-name'}, role.name),
-        button('btn-link', 'Edit', () => openEditor(el => list.replaceWith(el), {
-          fields: [{label: `Goals and to-dos for ${role.name}`, value: items.join('\n')}],
-          hint: 'Goals and to-dos, one per line',
-          onCancel: renderRoles,
-          onSave: text => {
-            const target = byId(store.roles, role.id)
-            if (target) target.items = parseLines(text)
-            renderRoles()
-            queueSave()
-          },
-        }), {'aria-label': `Edit ${role.name}`})),
-      linksLine({role: role.id}), list)
+        h('button', {type: 'button', class: 'role-name', 'aria-expanded': String(open), 'data-k': `role:${role.id}`, onclick: () => {
+          if (!unfolded.delete(role.id)) unfolded.add(role.id)
+          const now = unfolded.has(role.id)
+          li.classList.toggle('open', now)
+          li.querySelector('.role-name').setAttribute('aria-expanded', String(now))
+          li.querySelector('.unfold').inert = !now
+          if (now) arrive(li.querySelectorAll('.role-items li'), {from: 'translateY(-18px) scale(.9)', step: 40})
+        }}, role.name),
+        button('btn quiet', 'Edit', () => {
+          unfolded.add(role.id)
+          li.classList.add('open')
+          li.querySelector('.unfold').inert = false
+          openEditor(el => list.replaceWith(el), {
+            fields: [{label: `Goals and to-dos for ${role.name}`, value: items.join('\n')}],
+            hint: 'Goals and to-dos, one per line',
+            onCancel: renderRoles,
+            onSave: text => {
+              const target = byId(store.roles, role.id)
+              if (target) target.items = parseLines(text)
+              renderRoles()
+              queueSave()
+            },
+          })
+        }, {'aria-label': `Edit ${role.name}`})),
+      linksLine({role: role.id}), h('div', {class: 'unfold', inert: !open}, list))
+    return li
   })))
 }
 
@@ -664,7 +1204,7 @@ function quarterGoalRow(section, goal) {
   const key = goalKey(goal)
   const find = () => findQuarterGoal(section.id, key)
   const li = h('li', {class: 'qgoal'},
-    button('gcheck', '', () => change(() => {
+    button('gcheck', '', event => reach(event, () => {
       const hit = takeQuarterGoal(section.id, key)
       if (!hit) return
       store.achieved.unshift({
@@ -693,7 +1233,7 @@ function quarterGoalRow(section, goal) {
 function quarterCard(section) {
   const {id, name} = section
   const bar = h('div', {class: 'bar'}, h('h3', {}, name), h('div', {class: 'qcard-actions'},
-    button('btn-link', 'Rename', () => openEditor(el => bar.replaceWith(el), {
+    button('btn quiet', 'Rename', () => openEditor(el => bar.replaceWith(el), {
       fields: [{label: 'Section name', value: name, input: true}],
       onCancel: renderQuarterly,
       onSave: text => {
@@ -704,7 +1244,7 @@ function quarterCard(section) {
         queueSave()
       },
     }), {'aria-label': `Rename ${name}`}),
-    button('btn-link', 'Delete', () => change(() => removeById(store.quarterlyGoals, id)), {'aria-label': `Delete ${name}`})))
+    button('btn quiet', 'Delete', () => change(() => removeById(store.quarterlyGoals, id)), {'aria-label': `Delete ${name}`})))
   const input = h('input', {type: 'text', placeholder: 'Add a goal', 'aria-label': `Add a goal to ${name}`, autocomplete: 'off', 'data-k': `${id}:new`})
   const add = async event => {
     event.preventDefault()
@@ -717,7 +1257,7 @@ function quarterCard(section) {
     const again = [...document.querySelectorAll('.qgoal-add input')].find(el => el.dataset.k === `${id}:new`)
     if (again && !again.value) again.value = text
   }
-  return h('div', {class: 'qcard', 'data-section': id}, bar,
+  return h('div', {class: 'qcard', 'data-section': id, 'data-in': true, 'data-flip': `section:${id}`}, bar,
     section.goals.length
       ? h('ul', {class: 'wins'}, section.goals.map(g => quarterGoalRow(section, g)))
       : h('div', {class: 'blank'}, 'None yet.'),
@@ -727,11 +1267,11 @@ function quarterCard(section) {
 function renderQuarterly() {
   const sections = store.quarterlyGoals
   const goals = quarterlyGoalCount(store)
-  $('quarterly-title').textContent = quarterlyHeading()
-  setMeta('quarterly', goals ? plural(goals, 'goal') : sections.length && plural(sections.length, 'section'))
+  titles.quarterly.write(quarterlyHeading())
+  setCount('quarterly', goals)
   paint($('quarterly-body'), sections.length
     ? h('div', {class: 'qgoals', 'data-count': String(sections.length)}, sections.map(quarterCard))
-    : h('div', {class: 'quarter-empty blank'}, 'No quarterly sections yet. Add a section, then list the goals you want to hit this quarter.'))
+    : h('div', {class: 'quarter-empty blank'}, 'Ninety days is long enough to change something. Add a section, then the goals you want to hit.'))
 }
 
 async function addQuarterSection() {
@@ -760,7 +1300,7 @@ function areaGoalRow(area, hz, goal) {
     return goals[hz].find(g => g.text === goal.text)
   }
   return h('li', {},
-    button('gcheck', '', () => change(() => editArea(area, goals => {
+    button('gcheck', '', event => reach(event, () => editArea(area, goals => {
       const i = goals[hz].findIndex(g => g.text === goal.text)
       if (i < 0) return
       const [{text, role = '', priority = ''}] = goals[hz].splice(i, 1)
@@ -770,8 +1310,6 @@ function areaGoalRow(area, hz, goal) {
 }
 
 function editAreaGoals(area, name, panel) {
-  expandFold('goals')
-  expandFold(`goal-${area}`)
   openEditor(el => panel.replaceChildren(el), {
     fields: HZ.map(({k, name: label}) => ({
       label: `${name}: ${label}`, caption: label, rows: 3, value: goalsOf(store, area)[k].map(g => g.text).join('\n'),
@@ -795,35 +1333,37 @@ function editAreaGoals(area, name, panel) {
   })
 }
 
+let peak = AREAS[0].key // the life area that is open
+
 function renderGoals() {
   const total = allGoals(store).length
-  setMeta('goals', total && plural(total, 'goal'))
-  paint($('areas'), AREAS.map(({key, name}) => {
-    const goals = goalsOf(store, key)
-    const n = HZ.reduce((sum, {k}) => sum + goals[k].length, 0)
-    const panel = h('div', {class: 'fold-panel'},
-      HZ.map(({k, name: label}) => h('div', {class: 'hz'}, h('div', {class: 'hz-label'}, label),
-        h('ul', {class: 'goal-list checkable'}, goals[k].length
-          ? goals[k].map(g => areaGoalRow(key, k, g))
-          : h('li', {class: 'blank'}, 'None yet.')))),
-      linksLine({area: key}))
-    return h('div', {class: 'area fold', 'data-fold': `goal-${key}`},
-      h('div', {class: 'bar'},
-        h('button', {type: 'button', class: 'fold-btn', 'data-k': `fold-${key}`}, h('h3', {}, name),
-          h('span', {class: 'fold-meta'}, n ? plural(n, 'goal') : 'None'), h('span', {class: 'fold-chevron', 'aria-hidden': 'true'})),
-        button('btn-link', 'Edit', () => editAreaGoals(key, name, panel), {'aria-label': `Edit ${name} goals`})),
-      panel)
-  }))
-  applyFolds()
+  setCount('goals', total)
+  const count = key => HZ.reduce((sum, {k}) => sum + goalsOf(store, key)[k].length, 0)
+  const most = Math.max(1, ...AREAS.map(({key}) => count(key)))
+  const goals = goalsOf(store, peak)
+  const {name} = AREAS.find(a => a.key === peak)
+  const panel = h('div', {class: 'horizons'}, HZ.map(({k, name: label}) => h('div', {class: 'hz', 'data-in': true}, h('h3', {}, label),
+    h('ul', {class: 'goal-list'}, goals[k].length ? goals[k].map(g => areaGoalRow(peak, k, g)) : h('li', {class: 'blank'}, 'None yet.')))))
+  paint($('areas'),
+    // Each area is a mountain, as tall as the goals on it.
+    h('div', {class: 'peaks', role: 'tablist', 'aria-label': 'Life areas'}, AREAS.map(({key, name: label}, i) => h('button', {
+      type: 'button', class: 'peak', role: 'tab', 'aria-selected': String(key === peak), 'data-k': `peak:${key}`, style: `--tall:${(0.34 + 0.66 * count(key) / most).toFixed(2)};--i:${i}`,
+      onclick: () => {
+        peak = key
+        renderGoals()
+        arrive($('areas').querySelectorAll('.hz'), {from: 'translateY(70px) scale(.8)', step: 70})
+      },
+    }, h('i', {'aria-hidden': 'true'}), h('b', {}, label), h('small', {}, String(count(key)))))),
+    h('div', {class: 'area', 'data-area': peak}, h('div', {class: 'bar'}, linksLine({area: peak}), button('btn quiet', 'Edit', () => editAreaGoals(peak, name, panel), {'aria-label': `Edit ${name} goals`})), panel))
 }
 
 /* ---------- mission ---------- */
 
 function renderMission() {
-  setMeta('mission', store.mission ? 'Set' : 'Empty')
+  setCount('mission', 0)
   paint($('mission-body'), store.mission
-    ? h('p', {class: 'mission-text'}, store.mission)
-    : h('p', {class: 'mission-text blank'}, 'Your mission statement goes here. Tasks are judged against it.'))
+    ? h('p', {class: 'mission-text'}, store.mission.split(/(\s+)/).map((word, i) => (/^\s*$/.test(word) ? word : h('span', {class: 'word', 'data-in': i < 60 || null}, word))))
+    : h('p', {class: 'mission-text blank'}, 'Why does any of this matter? Write it here, and judge every task against it.'))
 }
 
 /* ---------- accomplished ---------- */
@@ -854,22 +1394,36 @@ function restoreWin(win) {
 function renderWins() {
   const {achieved} = store
   $('win-count').textContent = `${achieved.length} done`
-  setMeta('accomplished', achieved.length && `${achieved.length} done`)
+  setCount('accomplished', achieved.length)
   if (!achieved.length) {
     return paint($('wins-body'), h('div', {class: 'blank'}, 'Nothing here yet. Check off a goal above and it lands here with the date you finished it.'))
   }
   const newest = [...achieved].sort((a, b) => (b.doneOn || '').localeCompare(a.doneOn || ''))
-  paint($('wins-body'), h('ul', {class: 'wins'}, newest.map(win => {
+  paint($('wins-body'), h('div', {class: 'jar', id: 'jar', 'aria-hidden': 'true'}), h('ul', {class: 'wins'}, newest.map((win, i) => {
     const quarterly = win.area === 'quarterly'
     const line = [
       quarterly ? win.sectionName : areaName(win.area),
       quarterly ? 'Quarterly' : HZ.find(z => z.k === win.horizon)?.name,
       longDate(win.doneOn),
-    ].filter(Boolean).join(' · ')
-    return h('li', {class: 'win'}, h('span', {class: 'mark-ok'}, icon(CHECK)),
+    ].filter(Boolean).join(', ')
+    return h('li', {class: 'win', 'data-in': true, 'data-n': String(i)}, h('span', {class: 'mark-ok'}, icon(CHECK)),
       h('div', {class: 'wt'}, win.text, h('span', {class: 'wm'}, line)),
-      button('btn-link', 'Reopen', () => change(() => restoreWin(win)), {'aria-label': `Reopen ${win.text}`}))
+      button('btn quiet', 'Reopen', () => change(() => restoreWin(win)), {'aria-label': `Reopen ${win.text}`}))
   })))
+  if (room === 'accomplished') fillJar()
+}
+
+// Every win is a marble. Shake the jar, or tap one to see which win it was.
+function fillJar() {
+  const jar = $('jar')
+  if (!jar) return
+  const rows = [...document.querySelectorAll('.win')].slice(0, 45)
+  const marbles = rows.map((row, i) => h('button', {type: 'button', tabindex: '-1', class: 'marble', style: `--c:${i % 5};--s:${44 + ((i * 7) % 5) * 6}px`, onclick: () => {
+    row.scrollIntoView({block: 'center', behavior: calm.matches ? 'auto' : 'smooth'})
+    move(row, [{scale: '1'}, {scale: '1.06'}, {scale: '1'}], {delay: 200})
+  }}))
+  jar.replaceChildren(...marbles)
+  createPile(jar, {sunSize: () => 0, hops: false}).fill(marbles)
 }
 
 /* ---------- bucket list ---------- */
@@ -877,17 +1431,20 @@ function renderWins() {
 function renderBucket() {
   const items = store.bucketList
   const open = items.filter(i => !i.done).length
-  $('bucket-count').textContent = `${open} open · ${items.length} total`
-  setMeta('bucket', items.length && `${open} open`)
+  $('bucket-count').textContent = `${open} open, ${items.length} total`
+  setCount('bucket', open, 'open')
   if (!items.length) {
     return paint($('bucket-body'), h('div', {class: 'blank'}, 'Nothing on the list yet. Add the things you want to do someday.'))
   }
   paint($('bucket-body'), h('ul', {class: 'bucket-list'}, items.map(({id, text, note, done, doneOn}) => {
-    const li = h('li', {class: `bucket-item${done ? ' done' : ''}`},
+    const li = h('li', {class: `bucket-item${done ? ' done' : ''}`, 'data-in': true, 'data-flip': `bucket:${id}`},
       h('input', {type: 'checkbox', checked: !!done, 'aria-label': `Done: ${text}`, 'data-k': `${id}:done`,
         onchange: event => {
           const {checked} = event.target
-          if (checked) justChecked = `${id}:done`
+          if (checked) {
+            justChecked = `${id}:done`
+            celebrate(middle(event.target), true)
+          }
           change(() => Object.assign(byId(store.bucketList, id) ?? {}, {done: checked, doneOn: checked ? todayISO() : null}))
         }}),
       h('div', {class: 'bucket-text'}, h('span', {}, text), note && h('span', {class: 'why'}, note),
@@ -913,16 +1470,19 @@ function renderBucket() {
   })))
 }
 
+function keepSomeday(text, note) {
+  const item = {id: uniqueListId('bucket', store.bucketList), text, note, done: false, doneOn: null, createdAt: now().toISOString()}
+  return optimistic(() => store.bucketList.push(item), () => removeById(store.bucketList, item.id))
+}
+
 async function addBucketItem() {
   const [textInput, noteInput] = [$('bucket-text'), $('bucket-note')]
   const text = textInput.value.trim()
   const note = noteInput.value.trim()
   if (!text) return
-  const item = {id: uniqueListId('bucket', store.bucketList), text, note, done: false, doneOn: null, createdAt: now().toISOString()}
   textInput.value = noteInput.value = ''
   textInput.focus()
-  const saved = await optimistic(() => store.bucketList.push(item), () => removeById(store.bucketList, item.id))
-  if (!saved && !textInput.value) [textInput.value, noteInput.value] = [text, note]
+  if (!(await keepSomeday(text, note)) && !textInput.value) [textInput.value, noteInput.value] = [text, note]
 }
 
 /* ---------- vision board ---------- */
@@ -971,7 +1531,7 @@ function visionForm({cls, tile, submitLabel, hint, onSubmit, onCancel}) {
   }
   const title = field('Title', tile?.title)
   const caption = field('Short caption', tile?.caption)
-  const tag = field('Optional tag', tile?.tag, 'Optional tag, e.g. 2027 · Fitness')
+  const tag = field('Optional tag', tile?.tag, 'Optional tag, like Fitness')
   const file = h('input', {type: 'file', accept: 'image/*', class: 'vision-file', 'aria-label': 'Photo'})
   const url = h('input', {type: 'url', placeholder: 'https://…', 'aria-label': 'Image URL', autocomplete: 'off'})
   const isLink = /^https:/i.test(tile?.imageUrl ?? '')
@@ -1039,7 +1599,6 @@ function closeVisionAdd() {
 }
 
 function openVisionAdd() {
-  expandFold('vision')
   $('vision-open').hidden = true
   const {form, focus} = visionForm({
     cls: 'vision-add', submitLabel: 'Add tile', hint: 'Photos are resized on this device before they save.',
@@ -1079,7 +1638,7 @@ function visionTile(tile, i, count) {
     event.stopPropagation()
     fn()
   }
-  return h('div', {class: 'vision-tile', role: 'button', tabIndex: 0, 'aria-label': `Open ${title}`, 'data-k': `tile:${id}`, 'data-id': id,
+  return h('div', {class: 'vision-tile press', role: 'button', 'data-in': true, 'data-flip': `tile:${id}`, style: `--lean:${lean(id)}deg`, tabIndex: 0, 'aria-label': `Open ${title}`, 'data-k': `tile:${id}`, 'data-id': id,
     onclick: () => openLightbox(id),
     onkeydown: event => {
       if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return
@@ -1098,7 +1657,7 @@ function visionTile(tile, i, count) {
 
 function renderVision() {
   const tiles = store.visionBoard
-  setMeta('vision', tiles.length && plural(tiles.length, 'tile'))
+  setCount('vision', tiles.length)
   paint($('vision-body'), tiles.length
     ? h('div', {class: 'vision-grid'}, tiles.map((t, i) => visionTile(t, i, tiles.length)))
     : h('div', {class: 'vision-empty blank'}, 'No tiles yet. Add a photo, an image URL, or a quote.'))
@@ -1169,20 +1728,23 @@ function renderLightbox() {
 // Each entry: the element that holds any open editor, and the function that redraws it.
 const SECTIONS = [
   ['week-card', renderWeek], ['plan-card', renderPlan],
-  ['today', renderHeader], ['ideas-body', renderIdeas], ['q1', renderMatrix], ['habits-body', renderHabits],
+  ['sentence', renderHeader], ['ideas-body', renderIdeas], ['q1', renderMatrix], ['habits-body', renderHabits],
   ['priorities-body', renderPriorities], ['roles-body', renderRoles], ['quarterly-body', renderQuarterly],
   ['areas', renderGoals], ['mission-body', renderMission], ['wins-body', renderWins], ['vision-body', renderVision],
   ['bucket-body', renderBucket],
 ]
-const editorOpen = () => !!document.querySelector(`#app :is(${OPEN_EDITOR}, .vision-add)`) || !!lightboxId || demo.active() || planner.active()
+const editorOpen = () => !!document.querySelector(`#app :is(${OPEN_EDITOR}, .vision-add)`) || !!lightboxId || !!taskId || demo.active() || planner.active()
 let renderedDay = ''
 
 // Redraw everything except a section someone is typing in.
 function renderSafe() {
   renderedDay = todayISO()
-  for (const [id, render] of SECTIONS) if (!$(id).querySelector(OPEN_EDITOR)) render()
+  keepPlaces(document, () => {
+    for (const [id, render] of SECTIONS) if (!$(id).querySelector(OPEN_EDITOR)) render()
+  })
+  if (taskId) drawTask()
   if (lightboxId && !$('lightbox-dialog').querySelector('.vision-edit')) renderLightbox()
-  applyFolds()
+  requestAnimationFrame(placeSun)
 }
 
 const EDITORS = {
@@ -1207,7 +1769,6 @@ const EDITORS = {
 
 function editSection(key) {
   const {render, fields, hint, save} = EDITORS[key]()
-  expandFold(key)
   openEditor(el => $(`${key}-body`).replaceChildren(el), {
     fields, hint, onCancel: render,
     onSave: text => {
@@ -1219,30 +1780,45 @@ function editSection(key) {
   })
 }
 
-/* ---------- demo, dock, arriving on scroll ---------- */
+/* ---------- the demo ---------- */
 
 const demo = createDemo({
-  expandFold,
-  foldState,
-  applyFolds,
-  hasTasks: () => !!document.querySelector('.task'),
-  writeIdea() {
-    expandFold('ideas')
-    $('idea-text').focus()
+  openGroup(q) {
+    if (group !== q) openGroup(q)
   },
+  closeAll() {
+    closeTask()
+    closeRoom(true)
+  },
+  writeSomething: () => $('t-title').focus(),
+  cover: coverHome,
 })
 
 /* ---- planning sessions ---- */
 
-// The chosen few, above everything else. Each row is the same task that sits in the matrix.
+// The chosen few. Folded, it says how far along you are and what is next; open, it is the whole list.
+// Each row is the same task that sits in the matrix.
+const foldedWeeks = new Map() // by week, once someone has opened or closed it
+
 function renderWeek() {
   const weeks = plannedWeeks(store, today())
   $('week-card').hidden = !weeks.length
-  paint($('week-card'), weeks.map(({week, current, label, items}) => h('div', {class: 'paper week-list', 'data-week': week},
-    h('div', {class: 'bar'},
-      h('h2', {tabindex: '-1'}, current ? ['This week ', h('small', {}, label)] : `Week of ${label}`),
-      button('btn-link', 'Edit', event => planner.editWeek(week, event.currentTarget), {'aria-label': `Edit the plan for ${label}`, 'data-k': `week:${week}:edit`})),
-    h('ol', {}, items.map(item => commitRow(item, `week:${week}:${item.taskId}`))))))
+  paint($('week-card'), weeks.map(({week, current, label, items}) => {
+    const open = foldedWeeks.get(week) ?? (current && !phone.matches && innerHeight > 930)
+    const next = items.find(item => item.task && !item.task.done)
+    const name = current ? 'This week' : `Week of ${label}`
+    return h('div', {class: `week-list${open ? ' open' : ''}`, 'data-week': week},
+      h('div', {class: 'week-top'},
+        h('h2', {tabindex: '-1'}, button('open-week', [h('span', {class: 'week-name'}, name),
+          h('span', {class: 'beads', 'aria-hidden': 'true'}, items.map(item => h('i', {class: item.task?.done ? 'on' : ''}))),
+          h('span', {class: 'next-up'}, next ? next.action : 'All done')], event => {
+          foldedWeeks.set(week, !open)
+          renderWeek()
+          if (!open) arrive(document.querySelectorAll(`[data-week="${week}"] .commit`), {from: 'translateX(-40px) scale(.9)', step: 60})
+        }, {'aria-expanded': String(open), 'aria-label': `${name}, ${label}: ${items.filter(i => i.task?.done).length} of ${items.length} done`, 'data-k': `week:${week}`})),
+        button('btn quiet', 'Edit', event => planner.editWeek(week, event.currentTarget), {'aria-label': `Edit the plan for ${label}`, 'data-k': `week:${week}:edit`})),
+      h('div', {class: 'unfold', inert: !open}, h('ol', {}, items.map(item => commitRow(item, `week:${week}:${item.taskId}`)))))
+  }))
 }
 
 function commitRow({task, taskId, action, roleNow, ...item}, key) {
@@ -1250,14 +1826,10 @@ function commitRow({task, taskId, action, roleNow, ...item}, key) {
   return h('li', {class: `commit${task?.done ? ' done' : ''}`},
     h('input', {type: 'checkbox', checked: !!task?.done, disabled: !task, 'aria-label': `Done: ${action}`, 'data-k': key,
       onchange: event => {
-        const {checked} = event.target
-        if (checked) justChecked = key
-        change(() => {
-          const target = byId(store.tasks, taskId)
-          if (target && !!target.done !== checked) setTaskDone(target, checked)
-        })
+        if (event.target.checked) justChecked = key
+        finish(taskId, event.target.checked, middle(event.target))
       }}),
-    h('div', {class: 'tt'}, h('span', {}, action), h('span', {class: 'why'}, about.filter(Boolean).join(' · '))))
+    h('div', {class: 'tt'}, h('span', {}, action), h('span', {class: 'why'}, about.filter(Boolean).join(', '))))
 }
 
 // Everything a weekly plan changes goes in one save. If it fails, all of it comes back off the board.
@@ -1277,10 +1849,14 @@ async function saveWeek(draft) {
 }
 
 function showWeek(week) {
+  foldedWeeks.set(week, true)
+  renderWeek()
   const list = document.querySelector(`#week-card [data-week="${week}"]`)
-  $('week-card').classList.add('in')
   list?.scrollIntoView({block: 'center'})
   list?.querySelector('h2').focus({preventScroll: true})
+  arrive(list?.querySelectorAll('.commit') ?? [], {from: 'translateX(-60px) scale(.8)', step: 90})
+  pile.cheer(1)
+  sky.kick(1)
 }
 
 function renderPlan() {
@@ -1288,11 +1864,10 @@ function renderPlan() {
   const wins = plan?.wins ?? []
   $('plan-card').hidden = !wins.length
   if (!wins.length) return
-  const soon = plan.start > todayISO()
-  paint($('plan-card'), h('div', {class: 'paper stacked'},
-    h('p', {class: 'eyebrow'}, `${soon ? 'Coming up' : 'Already done, once'}: ${plan.label}`),
+  paint($('plan-card'), h('div', {class: 'long-plan'},
+    h('h2', {}, plan.label),
     h('ul', {class: 'plan-wins'}, wins.map(win => h('li', {}, win))),
-    button('btn-link', 'Read the plan', event => planner.openPlan(byId(store.plans, plan.id), event.currentTarget))))
+    button('btn quiet', 'Read the plan', event => planner.openPlan(byId(store.plans, plan.id), event.currentTarget), {'data-k': 'plan:read'})))
 }
 
 const SPAN_DAYS = {month: 30, quarter: 91, year: 365}
@@ -1349,36 +1924,7 @@ function savePlan(plan, chosen) {
   }, () => undo.reverse().forEach(back => back()))
 }
 
-const planner = createPlanner({h, today, getStore: () => store, areas: AREAS, goalsOf, reviewFacts, savePlan, saveWeek, showWeek})
-
-const DOCK = {top: 'header', habits: '[data-fold="habits"]', goals: '[data-fold="quarterly"]', vision: '[data-fold="vision"]'}
-
-function markDock() {
-  const line = innerHeight * 0.4
-  const atEnd = scrollY + innerHeight > document.documentElement.scrollHeight - 4
-  const passed = Object.keys(DOCK).filter(key => document.querySelector(DOCK[key]).getBoundingClientRect().top <= line)
-  const current = atEnd && scrollY > 0 ? 'vision' : passed.at(-1) ?? 'top'
-  for (const el of document.querySelectorAll('[data-go]')) el.setAttribute('aria-current', String(el.dataset.go === current))
-}
-
-function goTo(key) {
-  if (key === 'goals') foldState.quarterly = true
-  if (key !== 'top') expandFold(key)
-  const top = key === 'top' ? 0 : document.querySelector(DOCK[key]).getBoundingClientRect().top + scrollY - 14
-  scrollTo({top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'})
-}
-
-function revealOnScroll() {
-  const io = new IntersectionObserver(entries => {
-    for (const {isIntersecting, target} of entries) {
-      if (!isIntersecting) continue
-      target.classList.add('in')
-      io.unobserve(target)
-    }
-  }, {rootMargin: '0px 0px -6% 0px'})
-  document.documentElement.classList.add('anim')
-  for (const el of document.querySelectorAll('.reveal')) io.observe(el)
-}
+const planner = createPlanner({h, today, getStore: () => store, areas: AREAS, goalsOf, reviewFacts, savePlan, saveWeek, showWeek, cover: coverHome})
 
 /* ---------- start-up ---------- */
 
@@ -1415,9 +1961,13 @@ function start() {
   renderSafe()
   if (started) return planner.restore()
   started = true
-  revealOnScroll()
-  markDock()
   startMidnightClock()
+  if (phone.matches) openGroup(openCounts(store.tasks, today()).buckets[1] ? 1 : 2)
+  $('stones').append(...Object.values(stones))
+  pile.fill(Object.values(stones))
+  headline.wave()
+  arrive(document.querySelectorAll('#home > :not(#ground), .q'), {from: 'translateY(60px) scale(.86)', step: 60})
+  move($('plan-btn'), [{translate: '-50% 120%', rotate: '-90deg'}, {translate: '-50% 0', rotate: '0deg'}], {duration: 1100, delay: 200})
   demo.firstRun()
   if (!demo.active()) planner.restore()
   setInterval(poll, config.pollMs)
@@ -1470,15 +2020,7 @@ function wire() {
     $('pw').value = ''
     load()
   })
-  onSubmit('add', async () => {
-    const [titleInput, dueInput] = [$('t-title'), $('t-due')]
-    const title = titleInput.value.trim()
-    const due = dueInput.value
-    if (!title) return
-    titleInput.value = dueInput.value = ''
-    titleInput.focus()
-    if (!(await addTask(title, due)) && !titleInput.value) [titleInput.value, dueInput.value] = [title, due]
-  })
+  onSubmit('add', addSomething)
   onSubmit('idea-add', addIdea)
   editorKeys($('idea-text'), addIdea)
   onSubmit('quarter-add', addQuarterSection)
@@ -1487,22 +2029,40 @@ function wire() {
 
   document.addEventListener('click', event => {
     const edit = event.target.closest('[data-edit]')
-    if (edit) return editSection(edit.dataset.edit)
-    const key = event.target.closest('.fold-btn')?.closest('[data-fold]').dataset.fold
-    if (key && mobile.matches) {
-      foldState[key] = !foldState[key]
-      applyFolds()
-    }
+    if (edit) editSection(edit.dataset.edit)
   })
-  mobile.addEventListener('change', applyFolds)
-  window.addEventListener('scroll', markDock, {passive: true})
+  pressable()
+  drawAdd()
+  $('plan-btn').addEventListener('click', event => planner.open(event.currentTarget))
   $('demo-btn').addEventListener('click', event => demo.open(event.currentTarget))
-  for (const id of ['plan-btn', 'plan-dock']) $(id).addEventListener('click', event => planner.open(event.currentTarget))
-  document.querySelector('.dock').addEventListener('click', event => {
-    const key = event.target.closest('[data-go]')?.dataset.go
-    if (key) goTo(key)
+  $('pick').append(glyph('dice'))
+  $('pick').addEventListener('click', () => pickOne())
+  $('logo').addEventListener('click', event => {
+    headline.wave()
+    pile.cheer(1)
+    sky.kick(0.8)
+    move(event.currentTarget, [{rotate: '0deg'}, {rotate: '360deg'}], {duration: 900})
   })
-  window.addEventListener('resize', applyFolds)
+  for (const el of document.querySelectorAll('.q')) {
+    el.addEventListener('click', event => { // a folded group opens wherever it is touched
+      const q = Number(el.dataset.q)
+      if (event.target.closest('.qhead') || (!showsRows(q) && !carried)) openGroup(q)
+    })
+  }
+  $('sheet').addEventListener('click', event => {
+    if (event.target === $('sheet')) closeTask()
+  })
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || lightboxId || planner.active() || demo.active()) return
+    if (taskId) closeTask()
+    else if (room && !document.querySelector(`#app :is(${OPEN_EDITOR}, .vision-add)`)) closeRoom()
+  })
+  phone.addEventListener('change', () => {
+    group = 0
+    shapeGroups()
+  })
+  addEventListener('resize', placeSun)
+  addEventListener('scroll', placeSun, {passive: true})
 
   $('lightbox').addEventListener('click', event => {
     if (event.target === $('lightbox')) closeLightbox()
@@ -1518,7 +2078,12 @@ function wire() {
     ;(event.shiftKey ? stops.at(-1) : stops[0])?.focus()
   })
 
-  $('signout').addEventListener('click', async () => {
+  $('signout').addEventListener('click', async event => {
+    const el = event.currentTarget
+    if (!el.classList.contains('sure')) { // the first tap only asks
+      el.classList.add('sure')
+      return setTimeout(() => el.classList.remove('sure'), 3500)
+    }
     if (dirty) await queueSave(true)
     await fetch('/api/logout', {method: 'POST', headers: HEADERS}).catch(() => {})
     planner.forget()
@@ -1527,7 +2092,6 @@ function wire() {
   window.addEventListener('beforeunload', event => {
     if (dirty || saving) event.preventDefault()
   })
-  applyFolds()
 }
 
 async function boot() {

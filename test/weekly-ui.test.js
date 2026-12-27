@@ -81,7 +81,7 @@ const type = (page, label, value) => page.eval((l, v) => {
 }, label, value)
 
 async function launch(page) {
-  await page.click('#plan-btn, #plan-dock')
+  await page.click('#plan-btn')
   await page.click('.opening .btn', 'Begin')
   await page.click('.span b', 'This week')
   await phase(page, 'Weekly planning')
@@ -237,7 +237,8 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
     await page.settle()
     now = await page.saved()
     assert.equal(now.completedTasks.filter(x => x.title === ACTIONS.Brother).length, 0)
-    await page.click('[data-id="send-the-practice-schedule"] .icon', 'Remove task')
+    await page.openTask('send-the-practice-schedule')
+    await page.click('.btn', 'Remove this task')
     await page.has('#week-card .commit:nth-child(3)', 'No longer on your board')
     await page.reload()
     await page.has('#week-card .commit:nth-child(3)', 'Send the practice schedule')
@@ -405,7 +406,7 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
     await press(page, 'Escape')
     await page.click('.ask .pill', 'Leave')
     assert.equal(await page.eval(() => sessionStorage.length), 1)
-    await page.click('#signout')
+    await page.signOut()
     await page.until('signed out', () => !document.querySelector('#gate')?.hidden && document.querySelector('#app').hidden)
     assert.equal(await page.eval(() => sessionStorage.length), 0, 'signing out clears the draft')
   })
@@ -488,7 +489,7 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
     const items = [['role-a', 'Role A', 'draft-budget', 'Draft the budget'], ['role-b', 'Role B', 'plan-hike', 'Plan the hike'], ['role-c', 'Role C', 'gone', 'An old promise']]
     store.weeklyPlans = {[WEEK]: {savedAt: '2026-12-01T00:00:00.000Z', items: items.map(([roleId, role, taskId, action]) => ({roleId, role, taskId, action}))}}
     const page = await visit(t, {store, size: PHONE})
-    await page.click('#week-card .btn-link', `Edit the plan for ${weekLabel(WEEK)}`)
+    await page.click('#week-card .btn', `Edit the plan for ${weekLabel(WEEK)}`)
     await phase(page, 'Edit your week')
     assert.equal(await page.eval(() => said.length + tape.length), 0, 'editing is quiet')
     await page.has('.note-box', 'An old promise')

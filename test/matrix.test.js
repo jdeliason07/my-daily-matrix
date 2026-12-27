@@ -66,7 +66,7 @@ test('six-week chart', () => {
   assert.deepEqual(L.weekShare(store, '2026-12-06'), {n: 1, q2: 1, pct: 1}, 'complete records win over the total')
   const week = L.weekShare(store, '2026-12-13')
   assert.deepEqual([week.n, week.q2], [3, 1], 'a task in both lists counts once')
-  assert.equal(L.q2Label(week), 'Q2 share this week: 33% · target 65%')
+  assert.equal(L.q2Label(week), 'Q2 share this week: 33%, aiming for 65%')
   assert.equal(L.q2Label({pct: null}), 'Q2 share this week: none done yet')
 })
 

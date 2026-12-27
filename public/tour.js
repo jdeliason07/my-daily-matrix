@@ -1,9 +1,11 @@
 // The demo: four welcome slides, then a spotlight tour of the real page.
 // It only looks. The app is inert while it runs, and nothing here reads or writes the store.
 
-const SEEN = 'daily-matrix-demo-seen'
-const calm = matchMedia('(prefers-reduced-motion: reduce)')
-const phone = matchMedia('(max-width: 720px)')
+import {arrive, calm, move} from '/alive.js'
+import {GLYPHS} from '/glyphs.js'
+
+const SEEN = 'daily-matrix-demo-seen-2' // the second look; everyone gets shown around once more
+const phone = matchMedia('(max-width: 860px)')
 
 const el = (html) => {
   const box = document.createElement('div')
@@ -11,55 +13,46 @@ const el = (html) => {
   return box.firstElementChild
 }
 
-const CHECK = '<svg viewBox="0 0 24 24"><path d="M5 12.8 10 17.500 19.500 7"/></svg>'
-const LEAF = '<svg viewBox="0 0 24 24"><path d="M5 20C6 13 9 9 15 7M7.500 16.500C5 9 11 4 20 4c0 9-5 14.500-12.500 12.500z"/></svg>'
-const week = done => ['Su', 'Mo', 'Tu', 'We', 'Today', 'Fr', 'Sa'].map((d, i) =>
-  `<span class="${i < done ? 'on' : i === done ? 'now' : ''}"><i>${i < done ? CHECK : i === done ? LEAF : ''}</i>${d}</span>`).join('')
+const draw = name => `<svg class="glyph g-${name}" viewBox="0 0 48 48">${GLYPHS[name]}</svg>`
 
 // Sample content lives in these pictures only.
 const SLIDES = [
   {
-    title: 'Your day, on one page.',
-    body: "Catch what's on your mind, see what matters first, keep your habits, and aim at the life you're building.",
-    art: `<div class="mini paper stacked center"><p>Three things to do now</p><small>Sunday morning</small></div>
-      <div class="mini"><p class="lead">${LEAF}Morning walk</p><div class="dots7">${week(4)}</div></div>`,
+    title: 'Everything rests small. Touch it and it opens.',
+    body: 'Your whole life on one screen. Letters stretch, stones roll, and nothing just sits there.',
+    art: '<div class="show-word"><span>o</span><span>p</span><span>e</span><span>n</span></div>',
   },
   {
-    title: 'Capture everything, then sort by what matters.',
-    body: 'Drop thoughts in Ideas. Add tasks with a date and the board sorts them. Schedule is the one to protect.',
-    art: `<div class="mini paper line"><p>Confirm the venue permit</p><b>Add</b></div>
-      <div class="quads"><div class="g1"><p>Do now</p><i></i><i></i></div><div class="g2"><p>Schedule</p><i></i><i></i><i></i></div><div class="g3"><p>Delegate</p><i></i></div><div class="g4"><p>Drop</p><i></i></div></div>`,
+    title: 'Four groups, one to protect.',
+    body: 'Add a task and it lands where its date and importance say. Hold one and carry it to change your mind.',
+    art: '<div class="show-four"><i></i><i></i><i></i><i></i></div>',
   },
   {
-    title: 'Small days, stacked.',
-    body: "Tap a circle for every habit you keep and watch the streak grow, beside this week's roles and your ranked priorities.",
-    art: `<div class="mini"><p class="lead">${LEAF}4-day streak</p><div class="dots7">${week(4)}</div></div>
-      <div class="pair"><div class="mini ranks"><p><i>1</i>Health</p><p><i>2</i>Family</p><p><i>3</i>Craft</p></div><div class="mini"><p>Coach</p><small>2 tasks done, 1 open</small><p>Friend</p><small>1 goal, 3 check-ins</small></div></div>`,
+    title: 'Habits are plants.',
+    body: 'Tap one today and it grows. Keep a week going and it flowers.',
+    art: `<div class="show-row">${draw('habits')}${draw('habits')}${draw('habits')}</div>`,
   },
   {
-    title: 'Zoom out.',
-    body: 'Set goals for this quarter, this year, five years and thirty. Reach one and it moves to Accomplished.',
-    art: `<div class="pair three"><div class="mini"><small>2027</small><p>Run a half marathon</p></div><div class="mini"><small>5 years</small><p>Own a home</p></div><div class="mini"><small>30 years</small><p>A full table</p></div></div>
-      <div class="pair"><div class="mini vista"><p>Alaska, someday</p></div><div class="mini paper center"><p>Do the important things first.</p><small>Mission</small></div></div>`,
+    title: 'Every stone is a door.',
+    body: 'Ideas, goals, roles, vision and more. Throw them around, then tap one to walk in. The sun plans your week.',
+    art: `<div class="show-row stones">${draw('ideas')}${draw('goals')}${draw('vision')}${draw('sun')}</div>`,
   },
 ]
 
 const STEPS = [
-  {at: ['#stats'], title: 'Your day at a glance', text: 'Do now counts what is urgent and important. The chart shows how much of your finished work came from Schedule each week. The dashed line is the 65% goal.'},
-  {at: ['[data-fold="ideas"]'], title: 'Ideas', text: 'A notepad for loose thoughts. Type one and tap Add. Ideas stay here until you delete them; they never become tasks on their own.'},
-  {at: ['#add'], title: 'Add a task', text: 'Type what needs doing, pick a due date if it has one, and tap Add. The board decides where it goes.'},
-  {at: ['.q[data-q="2"]'], open: ['schedule'], title: 'Schedule is the one to protect', text: 'Important work that is not urgent yet. Anything overdue or due within 2 days is urgent, so tasks move from Schedule into Do now on their own.'},
-  {at: ['.task', '#matrix .frame'], open: ['schedule'], first: true, title: 'Every task has the same controls',
-    text: 'Tap the circle when it is done, a tag to link it, ⇅ if it is not important, and ✕ to remove it. The date turns sand-colored when it is urgent.',
-    empty: 'Your tasks will appear in these four groups. Each one gets a circle to finish it, tags to link it, ⇅ to change its importance and ✕ to remove it. Add one to begin.'},
-  {at: ['[data-fold="habits"]'], open: ['habits'], title: 'Daily habits', text: 'Tap a circle for each day you keep a habit. A streak counts days in a row. Start with Edit habits, one per line.'},
-  {at: ['.pr-grid'], title: 'Priorities and roles', text: "Rank what matters most, then list the hats you wear. → Matrix turns a role's to-do into a task. The counts restart every Sunday."},
-  {at: ['[data-fold="quarterly"]', '[data-fold="goals"]'], union: true, title: 'Goals, near and far', text: "Group this quarter's goals into sections, then set 2027, 5-year and 30-year goals for each part of life. Tap a goal's circle when you reach it."},
-  {at: ['[data-fold="mission"]', '[data-fold="accomplished"]'], union: true, title: 'Mission and Accomplished', text: 'Write down why any of this matters. Goals you reach land in Accomplished with the date, and Reopen puts one back.'},
-  {at: ['[data-fold="vision"]', '[data-fold="bucket"]'], union: true, title: 'Vision board and bucket list', text: 'Add photos or quotes for the life you are building, and list what you want to do someday.'},
+  {at: ['#sentence'], title: 'Your day in one line', text: 'What needs doing now, everything still open, and the habits left today. Each one is a button.'},
+  {at: ['#add'], title: 'Add anything', text: 'Type it, then say if it is a task, an idea or a someday. For a task, pick a day and watch which group lights up.'},
+  {at: ['.q[data-q="2"]'], group: 2, title: 'Schedule is the one to protect', text: 'Important, not urgent yet. Anything overdue or due within 2 days is urgent, so tasks move from here into Do now on their own.'},
+  {at: ['.q[data-q="2"] .task', '#matrix'], group: 2, title: 'Open a task, or carry it',
+    text: 'Tap the circle when it is done. Tap the words to change its day, role or importance. Hold and drag it to another group.',
+    empty: 'Your tasks will appear in these four groups. Tap one to change its day, role or importance, or drag it to another group. Add one to begin.'},
+  {at: ['#pick'], title: 'Can’t decide?', text: 'Roll the die. It picks from Do now first, then Schedule.'},
+  {at: ['#today-habits'], title: 'Today’s habits', text: 'Tap to keep one. The number is your streak, and the plant grows with it.'},
+  {at: ['#stones'], title: 'Everything else', text: 'Each stone opens a room: ideas, habits, priorities, roles, goals, your mission, your wins, your vision board and your bucket list.'},
+  {at: ['#plan-btn'], title: 'The sun plans', text: 'Tap it for a guided session for your week, month, quarter or year. It also gets brighter with everything you finish today.'},
 ]
 
-export function createDemo({expandFold, foldState, applyFolds, hasTasks, writeIdea}) {
+export function createDemo({openGroup, closeAll, writeSomething, cover = () => {}}) {
   const app = document.getElementById('app')
   let root = null // whatever the demo is showing now
   let stop = () => {}
@@ -73,9 +66,11 @@ export function createDemo({expandFold, foldState, applyFolds, hasTasks, writeId
   function mount(node) {
     stop()
     root?.remove()
+    closeAll()
     root = node
     app.inert = true
     document.body.append(node)
+    cover(node.classList.contains('slides'))
   }
 
   function close() {
@@ -84,6 +79,7 @@ export function createDemo({expandFold, foldState, applyFolds, hasTasks, writeId
     root?.remove()
     root = null
     app.inert = false
+    cover(false)
     live.textContent = ''
     remember()
     opener?.focus({preventScroll: true})
@@ -109,10 +105,10 @@ export function createDemo({expandFold, foldState, applyFolds, hasTasks, writeId
   /* ---- slides ---- */
   function openSlides() {
     const node = el(`<div class="slides" role="dialog" aria-modal="true" aria-label="Welcome to Daily Matrix">
-      <button type="button" class="pill skip">Skip</button>
-      <div class="track" tabindex="-1">${SLIDES.map((s, i) => `<section class="slide" aria-label="${i + 1} of ${SLIDES.length}"><div class="art" aria-hidden="true">${s.art}</div><h2>${s.title}</h2><p>${s.body}</p></section>`).join('')}</div>
+      <button type="button" class="btn quiet skip">Skip</button>
+      <div class="track" tabindex="-1">${SLIDES.map((s, i) => `<section class="slide s${i + 1}" aria-label="${i + 1} of ${SLIDES.length}"><div class="art" aria-hidden="true">${s.art}</div><h2>${s.title}</h2><p>${s.body}</p></section>`).join('')}</div>
       <div class="controls"><div class="pips">${SLIDES.map((s, i) => `<button type="button" aria-label="Slide ${i + 1}"></button>`).join('')}</div>
-        <div class="row"><button type="button" class="pill back">Back</button><button type="button" class="btn next">Next</button></div></div>
+        <div class="row"><button type="button" class="btn quiet back">Back</button><button type="button" class="btn next">Next</button></div></div>
     </div>`)
     mount(node)
     const $ = s => node.querySelector(s)
@@ -123,6 +119,10 @@ export function createDemo({expandFold, foldState, applyFolds, hasTasks, writeId
     const settle = i => {
       if (i === at) return
       at = i
+      node.dataset.at = String(i + 1)
+      const slide = track.children[i]
+      move(slide.querySelector('h2'), [{fontStretch: '50%'}, {fontStretch: '112%'}], {duration: 1000})
+      arrive(slide.querySelector('.art').firstElementChild.children, {from: 'translateY(-90px) rotate(-30deg) scale(.5)', step: 80})
       pips.forEach((pip, n) => pip.setAttribute('aria-current', String(n === i)))
       ;[...track.children].forEach((slide, n) => { slide.ariaHidden = String(n !== i) })
       $('.next').textContent = i === last ? 'Show me around' : 'Next'
@@ -165,11 +165,10 @@ export function createDemo({expandFold, foldState, applyFolds, hasTasks, writeId
   /* ---- spotlight ---- */
   function openTour() {
     remember()
-    const folds = {...foldState}
     const node = el(`<div class="tour"><div class="veil"></div><div class="ring"></div>
       <div class="tip" role="dialog" aria-modal="true" aria-labelledby="tip-title" aria-describedby="tip-text">
         <p class="count"></p><h3 id="tip-title"></h3><p id="tip-text"></p>
-        <div class="row"><button type="button" class="pill skip">Skip tour</button><button type="button" class="pill back">Back</button><button type="button" class="btn next">Next</button></div>
+        <div class="row"><button type="button" class="btn quiet skip">Skip tour</button><button type="button" class="btn quiet back">Back</button><button type="button" class="btn next">Next</button></div>
       </div></div>`)
     mount(node)
     const $ = s => node.querySelector(s)
@@ -196,14 +195,14 @@ export function createDemo({expandFold, foldState, applyFolds, hasTasks, writeId
     function place(rect) {
       const {offsetWidth: w, offsetHeight: tall} = tip
       if (phone.matches) {
-        tip.style.transform = `translate(${(innerWidth - w) / 2}px, ${innerHeight - tall - 12}px)`
+        tip.style.translate = `${(innerWidth - w) / 2}px ${innerHeight - tall - 12}px`
         return
       }
       const top = rect.y - scrollY
       const under = top + rect.h + 16
       const y = under + tall < innerHeight - 12 ? under : top - tall - 16 > 12 ? top - tall - 16 : innerHeight - tall - 22
       const x = Math.max(16, Math.min(innerWidth - w - 16, rect.x + rect.w / 2 - w / 2))
-      tip.style.transform = `translate(${x}px, ${Math.max(12, y)}px)`
+      tip.style.translate = `${x}px ${Math.max(12, y)}px`
     }
 
     function frame(time) {
@@ -215,7 +214,7 @@ export function createDemo({expandFold, foldState, applyFolds, hasTasks, writeId
       for (const k of 'xywh') hole[k] += (goal[k] - hole[k]) * ease
       const {x, w, h} = hole
       const y = hole.y - scrollY
-      const r = Math.min(30, w / 2, h / 2)
+      const r = Math.min(34, w / 2, h / 2)
       // Outer rectangle, then a rounded one; "evenodd" leaves the second clear.
       veil.style.clipPath = `path(evenodd, "M0 0H${innerWidth}V${innerHeight}H0Z M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h - r}A${r} ${r} 0 0 1 ${x + w - r} ${y + h}H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z")`
       Object.assign(ring.style, {transform: `translate(${x}px, ${y}px)`, width: `${w}px`, height: `${h}px`})
@@ -225,11 +224,11 @@ export function createDemo({expandFold, foldState, applyFolds, hasTasks, writeId
     function show(i) {
       at = i
       const step = STEPS[i]
-      for (const key of step.open ?? []) expandFold(key)
-      for (const n of targets(step)) n.closest('.reveal')?.classList.add('in')
+      if (step.group) openGroup(step.group)
+      move(tip, [{scale: '.86', rotate: '-3deg'}, {scale: '1', rotate: '0deg'}])
       $('.count').textContent = `${i + 1} of ${STEPS.length}`
       $('#tip-title').textContent = step.title
-      $('#tip-text').textContent = step.empty && !hasTasks() ? step.empty : step.text
+      $('#tip-text').textContent = step.empty && !document.querySelector('.q[data-q="2"] .task') ? step.empty : step.text
       $('.back').disabled = i === 0
       $('.next').textContent = i === STEPS.length - 1 ? 'Finish' : 'Next'
       live.textContent = `Step ${i + 1} of ${STEPS.length}: ${step.title}`
@@ -252,9 +251,6 @@ export function createDemo({expandFold, foldState, applyFolds, hasTasks, writeId
     stop = () => {
       cancelAnimationFrame(raf)
       unkey()
-      for (const key of Object.keys(foldState)) delete foldState[key]
-      Object.assign(foldState, folds)
-      applyFolds()
     }
     show(0)
     tip.style.transition = 'none' // appear in place; glide only between steps
@@ -267,15 +263,15 @@ export function createDemo({expandFold, foldState, applyFolds, hasTasks, writeId
 
   function finish() {
     const node = el(`<div class="tour done"><div class="veil"></div><div class="tip" role="dialog" aria-modal="true" aria-labelledby="done-title">
-      <h3 id="done-title">You're in. Capture one thing.</h3><p>It can be small. You can replay this from the ? button.</p>
-      <div class="row"><button type="button" class="pill skip">Close</button><button type="button" class="btn next">Write an idea</button></div></div></div>`)
+      <h3 id="done-title">You're in. Capture one thing.</h3><p>It can be small. The ? button plays this again.</p>
+      <div class="row"><button type="button" class="btn quiet skip">Close</button><button type="button" class="btn next">Write it down</button></div></div></div>`)
     mount(node)
     scrollTo({top: 0, behavior: calm.matches ? 'instant' : 'smooth'})
     live.textContent = "You're in. Capture one thing."
     node.querySelector('.skip').onclick = close
     node.querySelector('.next').onclick = () => {
       close()
-      writeIdea()
+      writeSomething()
     }
     stop = keys(node, {next() {}, back() {}})
     node.querySelector('.next').focus({preventScroll: true})

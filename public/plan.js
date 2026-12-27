@@ -2,6 +2,7 @@
 // year is primed and planned here. Nothing is saved until the last screen; answers wait in this tab.
 import {HORIZONS, LENGTHS, WORDS, planPeriod, primingLines, primingScript, scriptMinutes} from '/plan-logic.js'
 import {sentences} from '/session.js'
+import {createScene} from '/scene.js'
 import {createSound} from '/sound.js'
 import {planningWeek, weekLabel} from '/week.js'
 import {createWeekly} from '/weekly.js'
@@ -16,100 +17,9 @@ const day = iso => {
 }
 const longDay = iso => day(iso).toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'})
 
-/* ---------- the scene: hills before dawn ---------- */
-
-const SCENE = `precision highp float;uniform vec2 R;uniform float T,D,B,G;
-float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
-float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
-float f(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*n(p);p=p*2.03+vec2(13.7,7.9);a*=.5;}return v;}
-void main(){vec2 u=gl_FragCoord.xy/R.y;float w=R.x/R.y,x=(u.x-.5*w),y=u.y;
-float up=clamp((y-.26)/.74,0.,1.);
-vec3 top=mix(vec3(.013,.035,.026),vec3(.075,.205,.140),D),mid=mix(vec3(.030,.080,.055),vec3(.185,.360,.245),D),low=mix(vec3(.055,.135,.090),vec3(.900,.905,.660),D);
-vec3 c=mix(low,mid,smoothstep(0.,.30,up));c=mix(c,top,smoothstep(.22,1.,up));
-vec2 sun=vec2(0.,.17+.15*D);float d=length((vec2(x,y)-sun)*vec2(.82,1.));float lift=1.+.22*B+G*.9;
-c+=vec3(1.,.93,.62)*exp(-d*mix(9.,4.6,D))*mix(.05,.62,D)*lift;c+=vec3(1.,.98,.86)*smoothstep(.062,.050,d)*smoothstep(.45,.8,D);
-float ray=f(vec2(atan(x,y-sun.y+.02)*5.,T*.05));c+=vec3(.85,.90,.60)*pow(max(0.,ray-.42),1.5)*exp(-d*2.4)*D*(.5+G*1.1);
-float cl=f(vec2(x*1.5+T*.012,y*5.5));c+=mix(vec3(.03,.06,.045),vec3(.42,.42,.27),D)*smoothstep(.48,.86,cl)*smoothstep(1.,.12,up)*(.35+.6*D);
-vec2 g=vec2(u.x*46.,y*46.),id=floor(g);float s=h(id);vec2 q=fract(g)-.5-(vec2(h(id+3.),h(id+9.))-.5)*.6;
-c+=vec3(.85,.95,.88)*step(.955,s)*smoothstep(.11,.0,length(q))*(.45+.55*sin(T*.9+s*80.))*smoothstep(.34,.62,y)*clamp(1.-D*2.1,0.,1.);
-for(int i=0;i<4;i++){float k=float(i);float ridge=.335-k*.070+(.115-k*.018)*(f(vec2(x*(1.15+k*.75)+k*17.3+T*.0016*(k+1.),k*4.1))-.42)*1.7;
-float e=1.5/R.y,m=smoothstep(ridge+e,ridge-e,y);
-vec3 far=mix(vec3(.028,.075,.052),vec3(.420,.560,.390),D*(1.-k*.17)),near=vec3(.012,.036,.025);
-vec3 hill=mix(far,near,k/3.);hill+=mix(vec3(0.),vec3(.62,.62,.36),D)*exp(-abs(x)*2.2)*(1.-k/3.2)*.24*lift;
-hill+=mix(vec3(.012,.03,.02),vec3(.34,.42,.28),D)*smoothstep(ridge-.075,ridge-.13,y)*(1.-k/3.4)*.55;c=mix(c,hill,m);}
-c+=(h(gl_FragCoord.xy+fract(T)*61.)-.5)*.022;gl_FragColor=vec4(c,1.);}`
-
-function createScene(canvas) {
-  const gl = canvas.getContext('webgl', {antialias: false, alpha: false})
-  const state = {light: 0, breath: 0, glow: 0}
-  const aim = {light: 0, breath: 0, glow: 0}
-  let raf = 0
-  let last = 0
-  let time = 12
-  let at = {}
-  if (gl) {
-    const shader = (kind, source) => {
-      const s = gl.createShader(kind)
-      gl.shaderSource(s, source)
-      gl.compileShader(s)
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s))
-      return s
-    }
-    const program = gl.createProgram()
-    gl.attachShader(program, shader(gl.VERTEX_SHADER, 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'))
-    gl.attachShader(program, shader(gl.FRAGMENT_SHADER, SCENE))
-    gl.bindAttribLocation(program, 0, 'a')
-    gl.linkProgram(program)
-    gl.useProgram(program)
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
-    gl.enableVertexAttribArray(0)
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
-    at = Object.fromEntries(['R', 'T', 'D', 'B', 'G'].map(k => [k, gl.getUniformLocation(program, k)]))
-  }
-  function draw() {
-    if (!gl) return
-    gl.uniform2f(at.R, canvas.width, canvas.height)
-    gl.uniform1f(at.T, time)
-    gl.uniform1f(at.D, state.light)
-    gl.uniform1f(at.B, state.breath)
-    gl.uniform1f(at.G, state.glow)
-    gl.drawArrays(gl.TRIANGLES, 0, 3)
-  }
-  function size() {
-    const k = Math.min(devicePixelRatio || 1, 1.5) * 0.8
-    canvas.width = innerWidth * k
-    canvas.height = innerHeight * k
-    gl?.viewport(0, 0, canvas.width, canvas.height)
-    draw()
-  }
-  function frame(now) {
-    raf = requestAnimationFrame(frame)
-    const dt = Math.min(0.05, (now - last) / 1000 || 0)
-    last = now
-    if (!calm.matches) time += dt
-    const go = (key, speed) => { state[key] += (aim[key] - state[key]) * (calm.matches ? 1 : 1 - Math.exp(-dt * speed)) }
-    go('light', 0.35)
-    go('breath', 1.4)
-    go('glow', aim.glow > state.glow ? 1.6 : 0.9)
-    draw()
-  }
-  size()
-  addEventListener('resize', size)
-  raf = requestAnimationFrame(frame)
-  return {
-    set: values => Object.assign(aim, values),
-    stop() {
-      cancelAnimationFrame(raf)
-      removeEventListener('resize', size)
-      gl?.getExtension('WEBGL_lose_context')?.loseContext()
-    },
-  }
-}
-
 /* ---------- the session ---------- */
 
-export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, savePlan, saveWeek, showWeek}) {
+export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, savePlan, saveWeek, showWeek, cover = () => {}}) {
   const app = document.getElementById('app')
   let root = null
   let scene
@@ -169,6 +79,7 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
       button('round leave', '✕', leave, {'aria-label': 'Leave planning'}))
     document.body.append(root)
     app.inert = true
+    cover(true)
     scene = createScene(root.querySelector('.scene'))
     music = createSound({meditation: bed()})
     music.volume(MUSIC)
@@ -188,6 +99,7 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
     root.remove()
     root = null
     app.inert = false
+    cover(false)
     opener?.focus({preventScroll: true})
   }
 
@@ -552,7 +464,7 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
     }
     function tick(now) {
       raf = requestAnimationFrame(tick)
-      const dt = Math.min(0.1, (now - last) / 1000 || 0)
+      const dt = Math.min(0.5, (now - last) / 1000 || 0) // real time, even where frames are slow
       last = now
       if (paused) return
       const line = all[at]

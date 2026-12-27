@@ -6,7 +6,8 @@ import {denverISODate, quarterlyHeading, todayDenver} from '../lib/logic.js'
 import {DESKTOP, PASSWORD, PHONE, inDays, open, raw, skip, useChrome} from '../test-support/browser.js'
 
 const PHOTO = fileURLToPath(new URL('../public/icon-512.png', import.meta.url))
-const FOLDS = ['ideas', 'schedule', 'habits', 'priorities', 'roles', 'quarterly', 'goals', 'mission', 'accomplished', 'vision', 'bucket']
+const ROOMS = ['ideas', 'habits', 'priorities', 'roles', 'quarterly', 'goals', 'mission', 'accomplished', 'vision', 'bucket']
+const AREAS = ['physical', 'spiritual', 'financial', 'relational', 'individual', 'other']
 
 describe('board in a browser', {skip, concurrency: 4}, () => {
   useChrome()
@@ -28,7 +29,7 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     await page.has('#q1 .task', 'Call the plumber')
     await page.reload()
     await page.has('#q1 .task', 'Call the plumber')
-    await page.click('#signout')
+    await page.signOut()
     await page.until('signed out', () => !document.querySelector('#gate').hidden)
   })
 
@@ -42,12 +43,19 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     await page.has('#q1', 'Soon')
     await page.has('#q2', 'Later')
     await page.until('undated last', () => [...document.querySelectorAll('#q2 .tt')].at(-1).textContent.startsWith('Someday'))
-    await page.click('[data-id="someday"] .icon', 'Mark not important')
-    await page.has('#q4', 'Marked not important by you')
+    await page.openTask('someday')
+    await page.click('.choice', 'Not really')
+    await page.has('#q4', 'Someday')
+    await page.has('.card .where', 'Drop')
+    await page.has('.card .why', 'Marked not important by you')
+    await page.closeTask()
     await page.click('[data-id="later"] input')
     await page.until('struck through', () => document.querySelector('[data-id="later"]').classList.contains('done'))
-    await page.click('[data-id="later"] .chip', 'No role')
-    await page.has('[data-id="later"] .chip', 'Role A')
+    await page.openTask('later')
+    await page.click('[data-k="sheet:open:Role"]')
+    await page.click('.choice', 'Role A')
+    await page.has('[data-k="sheet:open:Role"]', 'Role A')
+    await page.closeTask()
     await page.settle()
     const store = await page.saved()
     const later = store.tasks.find(x => x.id === 'later')
@@ -65,13 +73,15 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     page.state.delay = 200
     await page.fill('#t-title', 'Quick hands')
     await page.submit('#add')
+    await page.openTask('quick-hands')
+    await page.click('[data-k="sheet:open:Life area"]')
     for (let i = 0; i < 16; i++) {
-      await page.click('[data-id="quick-hands"] [title="Change life area"]')
+      await page.click(`[data-k="sheet:Life area:${AREAS[i % 6]}"]`)
       await new Promise(resolve => setTimeout(resolve, 130))
     }
     await page.settle()
     const task = (await page.saved()).tasks.find(x => x.id === 'quick-hands')
-    assert.equal(task?.area, 'relational', 'sixteen taps from Other land on Relational')
+    assert.equal(task?.area, 'relational', 'the last of sixteen taps wins')
     assert.equal(await page.eval(() => document.querySelector('#t-title').value), '')
   })
 
@@ -92,6 +102,7 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
 
   it('adds, edits, completes and deletes ideas and bucket items', async t => {
     const page = await open(t)
+    await page.enter('ideas')
     await page.fill('#idea-text', 'First line\nsecond line')
     await page.submit('#idea-add')
     await page.has('.idea:first-child', 'second line')
@@ -102,6 +113,7 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     await page.click('.idea:nth-child(2) .icon', 'Delete idea')
     await page.lacks('.idea', 'borrowed books')
 
+    await page.enter('bucket')
     await page.fill('#bucket-text', 'Learn to sail')
     await page.fill('#bucket-note', 'Small boat')
     await page.submit('#bucket-add')
@@ -114,31 +126,32 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     await page.reload()
     await page.has('.idea', 'Better idea')
     await page.has('.bucket-item', 'See the southern lights')
-    await page.has('#bucket-count', '1 open · 2 total')
+    await page.has('#bucket-count', '1 open, 2 total')
+    await page.enter('bucket')
     await page.click('.bucket-item:nth-child(1) .icon', 'Delete item')
-    await page.has('#bucket-count', '0 open · 1 total')
+    await page.has('#bucket-count', '0 open, 1 total')
   })
 
   for (const size of [DESKTOP, PHONE]) {
     it(`goals, habits, roles and priorities work at ${size[0]} px`, async t => {
       const page = await open(t, {size})
-      const expand = async key => { if (size === PHONE) await page.click(`[data-fold="${key}"] .fold-btn`) }
-
-      await expand('goals')
-      await page.click('.btn-link', 'Edit Individual goals')
+      await page.enter('goals')
+      await page.click('[data-k="peak:individual"]')
+      await page.click('.btn', 'Edit Individual goals')
       await page.eval(() => { document.querySelector('.area .editor textarea').value = '1. Read 24 books\n- Learn chess' })
       await page.click('.area .btn', 'Save')
-      await page.has('[data-fold="goal-individual"]', 'Learn chess')
+      await page.has('[data-area="individual"]', 'Learn chess')
       await page.click('.gcheck', 'Mark accomplished: Learn chess')
       await page.has('.win:first-child', 'Learn chess')
       await page.settle()
       const {goals, achieved} = await page.saved()
       assert.deepEqual(goals.individual.y1, [{text: 'Read 24 books', role: '', priority: 'Priority 1'}], 'tags survive an edit')
       assert.equal(achieved[0].area, 'individual')
-      await expand('accomplished')
-      await page.click('.btn-link', 'Reopen Learn chess')
-      await page.has('[data-fold="goal-individual"]', 'Learn chess')
+      await page.enter('accomplished')
+      await page.click('.btn', 'Reopen Learn chess')
+      await page.has('[data-area="individual"]', 'Learn chess')
 
+      await page.enter('habits')
       await page.click('[data-edit]', 'Edit habits')
       await page.fill('#habits-body textarea', 'reading\nEvening walk')
       await page.click('#habits-body .btn', 'Save')
@@ -146,21 +159,24 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
       await page.click('.cell.today:not(.on)')
       await page.has('.streak', '1 day')
 
+      await page.enter('priorities')
       await page.click('[data-edit]', 'Edit priorities')
       await page.fill('#priorities-body textarea', 'Priority 2\nPriority 1')
       await page.click('#priorities-body .btn', 'Save')
       await page.has('.prio li:first-child', 'Priority 2')
 
+      await page.enter('roles')
       await page.click('[data-edit]', 'Edit roles')
       await page.fill('#roles-body textarea', 'Role B\nCoach')
       await page.click('#roles-body .btn', 'Save')
-      await page.click('.role .btn-link', 'Edit Coach')
+      await page.click('.role .btn', 'Edit Coach')
       await page.fill('#roles-body textarea', '• Plan practice')
       await page.click('#roles-body .btn', 'Save')
       await page.eval(() => [...document.querySelectorAll('.send')].at(-1).click())
       await page.has('#q2', 'Plan practice')
       await page.has('.role:last-child .send', 'On matrix')
 
+      await page.enter('mission')
       await page.click('[data-edit]', 'Edit mission')
       await page.fill('#mission-body textarea', 'New mission')
       await page.click('#mission-body .btn', 'Save')
@@ -173,64 +189,58 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     })
   }
 
-  it('folds on a phone and stays open while editing; desktop is always open', async t => {
-    const state = () => [...document.querySelectorAll('[data-fold]')].map(el => {
-      const btn = el.querySelector('.fold-btn')
-      const {height} = btn.getBoundingClientRect()
-      return {key: el.dataset.fold, open: btn.getAttribute('aria-expanded') === 'true', height, meta: getComputedStyle(el.querySelector('.fold-meta')).display !== 'none', panel: el.querySelector('.fold-panel').offsetHeight > 0}
-    })
+  it('fits one screen, opens one group at a time, and keeps an editor through a save', async t => {
+    const shapes = () => [...document.querySelectorAll('.q')].map(q => [q.dataset.shape, q.querySelector('.qbody').inert])
     const wide = await open(t)
-    for (const f of await wide.eval(state)) assert.deepEqual([f.open, f.meta, f.panel], [true, false, true], f.key)
+    assert.deepEqual(await wide.eval(shapes), Array(4).fill(['open', false]), 'a desktop shows all four')
+    assert.equal(await wide.eval(() => document.documentElement.scrollHeight <= innerHeight), true, 'a desktop never scrolls')
 
     const page = await open(t, {size: PHONE})
-    const folds = await page.eval(state)
-    for (const key of FOLDS) {
-      const f = folds.find(x => x.key === key)
-      assert.deepEqual([f.open, f.meta, f.panel], [false, true, false], key)
-      assert.ok(f.height >= 44, `${key} is ${f.height}px tall`)
-    }
-    for (const q of ['#q1', '#q3', '#q4']) assert.ok(await page.eval(s => document.querySelector(s).offsetHeight > 0, q))
-    const heights = () => document.documentElement.scrollHeight
-    const short = await page.eval(heights)
-    for (const key of FOLDS) await page.click(`[data-fold="${key}"] .fold-btn`)
-    assert.ok(await page.eval(heights) > short * 1.8)
+    assert.deepEqual(await page.eval(shapes), [['open', false], ['thin', true], ['flat', true], ['tiny', true]])
+    assert.equal(await page.eval(() => document.documentElement.scrollHeight <= innerHeight), true, 'the whole day fits on a phone')
     assert.equal(await page.eval(() => document.documentElement.scrollWidth), PHONE[0], 'no sideways scrolling')
+    await page.click('.q[data-q="3"]')
+    await page.until('Delegate opened', () => document.querySelector('.q[data-q="3"]').dataset.shape === 'open')
+    assert.equal(await page.eval(() => document.querySelectorAll('.q[data-shape="open"]').length), 1)
+    await page.until('it has unfolded', () => document.querySelector('#q3 .task').offsetHeight >= 44)
+    const small = await page.eval(() => [...document.querySelectorAll('#home button, #home .q, #home .task')]
+      .filter(e => e.checkVisibility({visibilityProperty: true}) && !e.closest('[inert]'))
+      .map(e => [e.id || e.className, e.offsetWidth, e.offsetHeight]).filter(([, w, h]) => w < 44 || h < 44))
+    assert.deepEqual(small.filter(([name]) => name !== 'logo'), [], 'everything is big enough to touch')
 
-    for (const key of FOLDS) await page.click(`[data-fold="${key}"] .fold-btn`)
+    await page.enter('mission')
     await page.click('[data-edit]', 'Edit mission')
     await page.fill('#mission-body textarea', 'Half typed')
+    await page.click('.home-btn')
     await page.fill('#t-title', 'Meanwhile')
     await page.submit('#add')
     await page.settle()
     assert.equal(await page.eval(() => document.querySelector('#mission-body textarea').value), 'Half typed')
-    assert.equal(await page.eval(() => document.querySelector('[data-fold="mission"]').classList.contains('open')), true)
 
-    await page.click('[data-fold="habits"] .fold-btn')
-    const cells = await page.eval(() => [...document.querySelectorAll('.habit:nth-child(2) .cell')].map(el => {
-      const {left, right} = el.getBoundingClientRect()
-      return left >= 0 && right <= innerWidth
-    }))
+    await page.enter('habits')
+    const cells = await page.eval(() => [...document.querySelectorAll('.habit:nth-child(3) .cell')].map(el => el.offsetLeft >= 0 && el.offsetLeft + el.offsetWidth <= innerWidth))
     assert.deepEqual(cells, Array(7).fill(true), 'the whole week fits on a phone')
   })
 
   it('quarterly goals can be added, hit and restored into a deleted section', async t => {
     const page = await open(t, {size: PHONE})
-    assert.equal(await page.text('#quarterly-title'), quarterlyHeading())
-    await page.click('[data-fold="quarterly"] .fold-btn')
+    assert.equal(await page.eval(() => document.querySelector('#quarterly-title').textContent), quarterlyHeading())
+    await page.enter('quarterly')
     await page.fill('#quarter-name', 'Health')
     await page.submit('#quarter-add')
     await page.has('.qcard:nth-child(2) h3', 'Health')
     await page.fill('.qcard:nth-child(2) .qgoal-add input', 'Sleep eight hours')
     await page.submit('.qcard:nth-child(2) .qgoal-add')
     await page.click('.gcheck', 'Hit: Sleep eight hours')
-    await page.has('.win:first-child', 'Health · Quarterly')
-    await page.click('.btn-link', 'Delete Health')
+    await page.has('.win:first-child', 'Health, Quarterly')
+    await page.click('.btn', 'Delete Health')
     await page.lacks('.qcard', 'Health')
-    await page.click('[data-fold="accomplished"] .fold-btn')
-    await page.click('.btn-link', 'Reopen Sleep eight hours')
+    await page.enter('accomplished')
+    await page.click('.btn', 'Reopen Sleep eight hours')
     await page.has('.qcard:nth-child(2)', 'Sleep eight hours')
     assert.equal(await page.text('.qcard:nth-child(2) h3'), 'Health')
-    await page.click('.btn-link', 'Rename Health')
+    await page.enter('quarterly')
+    await page.click('.btn', 'Rename Health')
     await page.fill('.qcard .editor input', 'Body')
     await page.click('.qcard .btn', 'Save')
     await page.reload()
@@ -241,6 +251,7 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     const page = await open(t)
     const ids = () => [...document.querySelectorAll('.vision-tile')].map(el => el.dataset.id)
     assert.equal((await page.eval(ids)).length, 6)
+    await page.enter('vision')
 
     await page.click('#vision-open')
     await page.fill('.vision-add [aria-label="Title"]', 'A photo')
@@ -293,23 +304,24 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     const page = await open(t)
     const theme = () => document.documentElement.dataset.theme
     assert.equal(await page.eval(theme), 'dark')
-    await page.click('#app [data-theme-set="light"]')
+    await page.click('[data-theme-toggle]')
     assert.equal(await page.eval(theme), 'light')
     await page.reload()
     assert.equal(await page.eval(theme), 'light')
-    assert.equal(await page.eval(() => getComputedStyle(document.documentElement).backgroundColor), 'rgb(244, 247, 238)')
+    assert.equal(await page.eval(() => getComputedStyle(document.documentElement).backgroundColor), 'rgb(163, 222, 237)')
   })
 
   it('the habit grid is a Sunday to Saturday week you can step back through', async t => {
     const page = await open(t)
-    const row = () => [...document.querySelectorAll('.habit:nth-child(2) .cell')].map(el => [el.getAttribute('aria-label').split(', ')[1], el.disabled])
+    await page.enter('habits')
+    const row = () => [...document.querySelectorAll('[data-in].habit .cell')].slice(0, 7).map(el => [el.getAttribute('aria-label').split(', ')[1], el.disabled])
     const weekday = todayDenver().getDay()
     const now = await page.eval(row)
     assert.deepEqual(now.map(([, off]) => off), Array.from({length: 7}, (_, i) => i > weekday), 'days ahead are locked')
     await page.click('.week-bar .round', 'Earlier week')
     const last = await page.eval(row)
     assert.ok(last.every(([, off]) => !off))
-    await page.click('.habit:nth-child(2) .cell:nth-of-type(7)')
+    await page.eval(() => document.querySelectorAll('[data-in].habit .cell')[6].click())
     await page.settle()
     const saturday = inDays(-weekday - 1)
     assert.equal((await page.saved()).habitlog[saturday].done.reading, true, 'yesterday can still be filled in on a Sunday')
@@ -317,23 +329,30 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     assert.deepEqual(await page.eval(row), now)
   })
 
-  it('tags cycle and unlinking works', async t => {
+  it('a task card links, unlinks and removes, and removing can be undone', async t => {
     const page = await open(t)
     await page.fill('#t-title', 'Tagged')
     await page.submit('#add')
-    const chip = title => `[data-id="tagged"] [title="${title}"]`
-    for (const name of ['Priority 1', 'Priority 2', 'Priority 3', 'No priority', 'Priority 1']) {
-      await page.click(chip('Change priority'))
-      await page.has(chip('Change priority'), name)
+    await page.openTask('tagged')
+    await page.click('[data-k="sheet:open:Priority"]')
+    for (const name of ['Priority 1', 'Priority 3', 'None', 'Priority 1']) {
+      await page.click('.choice', name)
+      await page.has('[data-k="sheet:open:Priority"]', name === 'None' ? 'No priority' : name)
     }
-    await page.click(chip('Change life area'))
-    await page.has(chip('Change life area'), 'Physical')
+    await page.click('[data-k="sheet:open:Life area"]')
+    await page.click('.choice', 'Physical')
+    await page.click('.choice', 'Tomorrow')
+    await page.has('#q1', 'Tagged')
     await page.settle()
-    const task = (await page.saved()).tasks.find(x => x.id === 'tagged')
-    assert.deepEqual([task.project, task.area], ['Priority 1', 'physical'])
-    await page.click('[data-id="tagged"] .icon', 'Remove task')
+    const tagged = async () => (await page.saved()).tasks.find(x => x.id === 'tagged')
+    const task = await tagged()
+    assert.deepEqual([task.project, task.area, task.due], ['Priority 1', 'physical', inDays(1)])
+    await page.click('.btn', 'Remove this task')
     await page.settle()
-    assert.ok(!(await page.saved()).tasks.some(x => x.id === 'tagged'))
+    assert.equal(await tagged(), undefined)
+    await page.click('#undo .btn', 'Undo')
+    await page.settle()
+    assert.deepEqual(await tagged(), task, 'it comes back exactly as it was')
   })
 
   it('a task becomes urgent as its date gets close', async t => {
@@ -343,7 +362,11 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
       await page.fill('#t-due', inDays(4))
       await page.submit('#add')
       await page.has('#q2', title)
-      if (flip) await page.click(`[data-id="${title.toLowerCase()}"] .icon`, 'Mark not important')
+      if (flip) {
+        await page.openTask(title.toLowerCase())
+        await page.click('.choice', 'Not really')
+        await page.closeTask()
+      }
     }
     await page.has('#q4', 'Newsletter')
     await page.settle()
@@ -353,15 +376,143 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     await page.has('#q3', 'Newsletter')
   })
 
-  it('the bottom bar opens and marks sections on a phone', async t => {
+  it('every stone opens its room, the arrows walk through them, and Escape goes home', async t => {
     const page = await open(t, {size: PHONE})
-    for (const key of ['habits', 'goals', 'vision', 'top']) {
-      await page.click(`[data-go="${key}"]`)
-      await page.until(`${key} is current`, k => document.querySelector(`[data-go="${k}"]`).getAttribute('aria-current') === 'true', key)
-      if (key !== 'top') assert.ok(await page.eval(k => document.querySelector(`[data-fold="${k}"]`).classList.contains('open'), key))
+    const shown = () => [...document.querySelectorAll('.room')].filter(el => !el.hidden && !el.classList.contains('under')).map(el => el.dataset.room)
+    for (const key of ROOMS) {
+      await page.enter(key)
+      assert.deepEqual(await page.eval(shown), [key])
+      assert.equal(await page.eval(() => document.querySelector('#home').inert), true)
+      assert.equal(await page.eval(() => document.activeElement.tagName), 'H2')
     }
-    const sizes = await page.eval(() => [...document.querySelectorAll('.dock button, #demo-btn')].map(el => el.getBoundingClientRect().height))
-    assert.ok(sizes.every(h => h >= 44))
+    await page.click('.room-nav [aria-label="On to Ideas"]')
+    await page.until('round to the first', () => !document.querySelector('.room[data-room="ideas"]').hidden && document.querySelector('.room[data-room="bucket"]').hidden)
+    await page.cdp('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Escape', code: 'Escape'})
+    await page.until('home', () => [...document.querySelectorAll('.room')].every(el => el.hidden) && !document.querySelector('#home').inert)
+    assert.equal(await page.eval(() => document.activeElement.dataset.room), 'ideas', 'back on the stone it came from')
+  })
+
+  for (const size of [DESKTOP, PHONE]) {
+    it(`a task can be carried to another group and put back at ${size[0]} px`, async t => {
+      const page = await open(t, {size})
+      const touch = size === PHONE
+      if (touch) await page.cdp('Emulation.setTouchEmulationEnabled', {enabled: true})
+      const still = async sel => { // where it is once the groups have stopped moving
+        const spot = () => page.eval(s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round) }, sel)
+        for (let last = '', now = await spot(); ; now = await spot()) {
+          if (String(now) === last && await page.eval(() => !document.getAnimations().some(a => !a.animationName && a.playState === 'running'))) return now
+          last = String(now)
+          await new Promise(resolve => setTimeout(resolve, 90))
+        }
+      }
+      // Real presses: a mouse drags at once, a finger holds first.
+      const carry = async (id, q) => {
+        const at = async sel => {
+          const [x, y, w, h] = await still(sel)
+          return [x + w * 0.4, y + Math.min(h / 2, 27)]
+        }
+        const press = (type, [x, y]) => touch
+          ? page.cdp('Input.dispatchTouchEvent', {type: {down: 'touchStart', move: 'touchMove', up: 'touchEnd'}[type], touchPoints: type === 'up' ? [] : [{x, y}]})
+          : page.cdp('Input.dispatchMouseEvent', {type: {down: 'mousePressed', move: 'mouseMoved', up: 'mouseReleased'}[type], x, y, button: 'left', buttons: type === 'up' ? 0 : 1, clickCount: 1})
+        const from = await at(`[data-id="${id}"] .tt`)
+        await press('down', from)
+        if (!touch) await press('move', [from[0] + 12, from[1]])
+        await page.until('picked up', () => !!document.querySelector('.carried'))
+        assert.equal(await page.eval(() => document.querySelector('#matrix').dataset.open), '0', 'all four are level to drop on')
+        const to = await at(`.q[data-q="${q}"]`)
+        await press('move', to)
+        await page.until('over the group', n => document.querySelector(`.q[data-q="${n}"]`).classList.contains('over'), q)
+        await press('up', to)
+        await page.until('put down', () => !document.querySelector('.carried'))
+      }
+      const id = await page.eval(() => document.querySelector('#q1 .task:not(.done)').dataset.id)
+      await carry(id, 3)
+      await page.until('in Delegate', i => !!document.querySelector(`#q3 [data-id="${i}"]`), id)
+      await page.settle()
+      const task = async () => (await page.saved()).tasks.find(x => x.id === id)
+      assert.deepEqual([(await task()).important, (await task()).reason], [false, 'Marked not important by you'])
+      assert.equal(await page.eval(() => document.querySelector('#sheet').hidden), true, 'letting go is not a tap')
+      await page.click('#undo .btn', 'Undo')
+      await page.until('back in Do now', i => !!document.querySelector(`#q1 [data-id="${i}"]`), id)
+
+      if (touch) await page.until('Delegate is open', () => document.querySelector('.q[data-q="3"]').dataset.shape === 'open')
+      if (touch) await page.click('.q[data-q="1"]')
+      if (touch) await page.until('unfolded', i => document.querySelector(`[data-id="${i}"]`).offsetHeight >= 50, id)
+      await page.settle()
+      const before = await task()
+      await carry(id, 2)
+      await page.has('.card .note', 'It’s urgent because of its date')
+      assert.deepEqual(await task(), before, 'a real deadline is never moved without asking')
+      await page.click('.choice', 'No date')
+      await page.until('in Schedule', i => !!document.querySelector(`#q2 [data-id="${i}"]`), id)
+    })
+  }
+
+  it('the die picks from Do now, and finishing from its card can be undone', async t => {
+    const page = await open(t)
+    const urgent = await page.eval(() => [...document.querySelectorAll('#q1 .task:not(.done)')].map(el => el.dataset.id))
+    await page.click('#pick')
+    await page.has('.card .where', 'How about this one?')
+    const title = await page.text('.card h2')
+    assert.ok((await page.saved()).tasks.some(x => x.title === title && urgent.includes(x.id)))
+    await page.click('.card .btn', 'Pick another')
+    await page.until('a different one', first => { const h2 = document.querySelector('.card h2'); return h2 && h2.textContent !== first }, title)
+    const next = await page.text('.card h2')
+    await page.click('.card .btn', 'Done')
+    await page.has('#undo', `Done: ${next}`)
+    await page.settle()
+    assert.equal((await page.saved()).tasks.find(x => x.title === next).done, true)
+    await page.click('#undo .btn', 'Undo')
+    await page.settle()
+    const store = await page.saved()
+    assert.equal(store.tasks.find(x => x.title === next).done, false)
+    assert.ok(!store.completedTasks.some(x => x.title === next))
+  })
+
+  it('one box adds a task, an idea or a someday, and shows where a task will land', async t => {
+    const page = await open(t)
+    const aim = () => document.querySelector('.q.aim')?.dataset.q
+    await page.eval(() => document.querySelector('#t-title').focus())
+    assert.equal(await page.eval(aim), '2')
+    await page.click('#add .choice', 'Tomorrow')
+    assert.equal(await page.eval(aim), '1')
+    await page.fill('#t-title', 'Tomorrow thing')
+    await page.submit('#add')
+    await page.has('#q1', 'Tomorrow thing')
+    await page.click('#add .choice', 'Idea')
+    assert.equal(await page.eval(aim), undefined)
+    await page.fill('#t-title', 'A loose thought')
+    await page.submit('#add')
+    await page.click('#add .choice', 'Someday')
+    await page.fill('#t-title', 'See the northern lights twice')
+    await page.submit('#add')
+    await page.has('.idea', 'A loose thought')
+    await page.has('.bucket-item', 'See the northern lights twice')
+    await page.settle()
+    const {ideas, bucketList, tasks} = await page.saved()
+    assert.ok(ideas.some(x => x.text === 'A loose thought') && bucketList.some(x => x.text === 'See the northern lights twice'))
+    assert.ok(!tasks.some(x => /thought|lights/.test(x.title)))
+  })
+
+  it('today’s plants are one tap, and nothing moves when motion is turned off', async t => {
+    const page = await open(t)
+    await page.click('.seed', 'Reading, today')
+    await page.has('#s-habits', '1')
+    await page.settle()
+    assert.equal((await page.saved()).habitlog[denverISODate()].done.reading, true)
+
+    const calm = await open(t, {scripts: ["{const real = matchMedia; window.matchMedia = q => q.includes('reduced-motion') ? {matches: true, media: q, addEventListener() {}} : real(q)}"]})
+    await calm.cdp('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]})
+    const places = () => [...document.querySelectorAll('.stone')].map(el => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)] })
+    const first = await calm.eval(places)
+    assert.ok(first.every(([x, y]) => x >= 0 && y > 0), JSON.stringify(first))
+    await calm.click('.seed', 'Reading, today')
+    await calm.settle()
+    assert.deepEqual(await calm.eval(places), first)
+    assert.deepEqual(await calm.eval(() => document.getAnimations().map(a => a.animationName ?? 'script')), [])
+    await calm.enter('goals')
+    await calm.click('.home-btn')
+    assert.equal(await calm.eval(() => document.querySelector('.room[data-room="goals"]').hidden), true)
   })
 
   for (const size of [DESKTOP, PHONE]) {
@@ -370,7 +521,7 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
       const before = JSON.stringify(await page.saved())
       const press = key => page.cdp('Input.dispatchKeyEvent', {type: 'keyDown', key, code: key})
       const slide = n => page.until(`slide ${n}`, i => document.querySelectorAll('.pips button')[i]?.getAttribute('aria-current') === 'true', n)
-      await page.has('.slides', 'Your day, on one page.')
+      await page.has('.slides', 'Everything rests small. Touch it and it opens.')
       assert.equal(await page.eval(() => document.querySelector('#app').inert), true)
       const words = await page.eval(() => [...document.querySelectorAll('.slide>p')].map(p => p.textContent.split(/\s+/).length))
       assert.ok(words.length === 4 && words.every(n => n <= 25), String(words))
@@ -385,8 +536,8 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
       await page.has('.slides .skip', 'Skip, let me in')
       await page.click('.slides .next', 'Show me around')
 
-      for (let i = 1; i <= 10; i++) {
-        await page.has('.tip .count', `${i} of 10`)
+      for (let i = 1; i <= 8; i++) {
+        await page.has('.tip .count', `${i} of 8`)
         await page.until(`step ${i} is lit and its card is on screen`, () => {
           const tip = document.querySelector('.tip').getBoundingClientRect()
           const ring = document.querySelector('.ring').getBoundingClientRect()
@@ -394,25 +545,25 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
             && ring.height > 30 && ring.top < innerHeight - 60 && ring.bottom > 60
         })
         assert.ok(await page.eval(() => document.querySelector('.tip').contains(document.activeElement)), 'focus stays in the card')
-        assert.ok(await page.eval(() => [...document.querySelectorAll('.tip button')].every(b => Math.round(b.getBoundingClientRect().height) >= 44)))
+        assert.ok(await page.eval(() => [...document.querySelectorAll('.tip button')].every(b => b.offsetHeight >= 44)))
         if (i === 3) {
           await press('ArrowLeft')
-          await page.has('.tip .count', '2 of 10')
+          await page.has('.tip .count', '2 of 8')
           await press('ArrowRight')
-          await page.has('.tip .count', '3 of 10')
+          await page.has('.tip .count', '3 of 8')
         }
         await page.click('.tip .next')
       }
       await page.has('.tour.done', "You're in. Capture one thing.")
-      await page.click('.tour.done .next', 'Write an idea')
-      assert.equal(await page.eval(() => document.activeElement.id), 'idea-text')
+      await page.click('.tour.done .next', 'Write it down')
+      assert.equal(await page.eval(() => document.activeElement.id), 't-title')
       assert.equal(await page.eval(() => document.querySelector('#app').inert), false)
       assert.equal(JSON.stringify(await page.saved()), before, 'the demo never saves')
 
       await page.reload()
       assert.equal(await page.eval(() => !!document.querySelector('.slides, .tour')), false, 'it does not come back')
       await page.click('#demo-btn')
-      await page.has('.slides', 'Your day, on one page.')
+      await page.has('.slides', 'Everything rests small. Touch it and it opens.')
       await press('Escape')
       await page.until('closed', () => !document.querySelector('.slides'))
       assert.equal(await page.eval(() => document.activeElement.id), 'demo-btn')
@@ -432,7 +583,7 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
       }, list)
       await page.click('.sheet .btn', 'Continue')
     }
-    await page.click('#plan-btn, #plan-dock')
+    await page.click('#plan-btn')
     await page.click('.opening .btn', 'Begin')
     await page.eval(i => document.querySelectorAll('.span')[i].click(), ['week', 'month', 'quarter', 'year'].indexOf(span))
     await page.click('.opening .btn', 'Continue')
@@ -485,7 +636,7 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     assert.deepEqual(added.map(x => [x.title, x.role]), [['Finish the checklist', ''], ['Plan the route', 'role-a']], 'unchecked and repeated items stay off')
     assert.equal(added[1].due, plans[0].start)
 
-    await page.click('#plan-card .btn-link', 'Read the plan')
+    await page.click('#plan-card .btn', 'Read the plan')
     await page.has('.planner', 'Finish the checklist')
     await page.click('.planner .btn', 'Close')
     await page.click('#plan-btn')
@@ -535,7 +686,7 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
   it('no slide is cut off in a short window', async t => {
     for (const size of [[1280, 600], [667, 375], [360, 640]]) {
       const page = await open(t, {size, firstRun: true})
-      await page.has('.slides', 'Your day, on one page.')
+      await page.has('.slides', 'Everything rests small. Touch it and it opens.')
       const cut = await page.eval(() => [...document.querySelectorAll('.slide')].map(s => s.scrollHeight - s.clientHeight))
       assert.deepEqual(cut, [0, 0, 0, 0], size.join(' x '))
     }
@@ -545,7 +696,7 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     const page = await open(t, {store: {...JSON.parse(raw), tasks: [], completedTasks: [], habits: [], habitlog: {}}})
     await page.click('#demo-btn')
     for (let i = 0; i < 4; i++) await page.click('.slides .next')
-    for (let i = 0; i < 4; i++) await page.click('.tip .next')
+    for (let i = 0; i < 3; i++) await page.click('.tip .next')
     await page.has('.tip', 'Your tasks will appear in these four groups')
     await page.click('.tip .skip')
     assert.equal(await page.eval(() => document.querySelectorAll('.task').length), 0)

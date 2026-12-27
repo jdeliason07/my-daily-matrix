@@ -85,7 +85,7 @@ export async function open(t, {size = DESKTOP, password = '', store = JSON.parse
   const [width, height] = size
   await cdp('Page.enable')
   const onLoad = source => cdp('Page.addScriptToEvaluateOnNewDocument', {source})
-  if (!firstRun) await onLoad("localStorage.setItem('daily-matrix-demo-seen', '1')")
+  if (!firstRun) await onLoad("localStorage.setItem('daily-matrix-demo-seen-2', '1')")
   for (const source of scripts) await onLoad(source)
   await cdp('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: size === PHONE})
   t.after(async () => {
@@ -112,11 +112,29 @@ export async function open(t, {size = DESKTOP, password = '', store = JSON.parse
         await new Promise(resolve => setTimeout(resolve, 40))
       }
     },
-    // Click the visible match, optionally with exactly this text or accessible name.
+    // Click the match a person could reach, optionally with exactly this text or accessible name.
     async click(selector, name) {
       const args = [selector, name ?? null]
-      const find = `(s, n) => [...document.querySelectorAll(s)].find(e => e.offsetParent && !e.disabled && (n == null || e.textContent.trim() === n || e.getAttribute('aria-label') === n))`
+      const find = `(s, n) => [...document.querySelectorAll(s)].find(e => e.checkVisibility({visibilityProperty: true}) && !e.closest('[inert]') && !e.disabled && (n == null || e.textContent.trim() === n || e.getAttribute('aria-label') === n))`
       await page.until(`click ${args}`, `(s, n) => { const e = (${find})(s, n); e?.click(); return !!e }`, ...args)
+    },
+    // Walk into a room by its stone, through home when already in another.
+    async enter(key) {
+      if (await page.eval(() => document.querySelector('#home').inert)) await page.click('.home-btn')
+      await page.click(`.stone[data-room="${key}"]`)
+      await page.until(`in ${key}`, k => !document.querySelector(`.room[data-room="${k}"]`).hidden, key)
+    },
+    async openTask(id) {
+      await page.click(`[data-id="${id}"] .tt`)
+      await page.until(`${id} is open`, () => !document.querySelector('#sheet').hidden && !!document.querySelector('.card h2'))
+    },
+    async closeTask() {
+      await page.click('#sheet [aria-label="Close"]')
+      await page.until('card closed', () => document.querySelector('#sheet').hidden)
+    },
+    async signOut() {
+      await page.click('#signout')
+      await page.click('#signout.sure')
     },
     fill: (selector, value) => page.eval((s, v) => { document.querySelector(s).value = v }, selector, value),
     submit: selector => page.eval(s => document.querySelector(s).requestSubmit(), selector),
@@ -126,7 +144,7 @@ export async function open(t, {size = DESKTOP, password = '', store = JSON.parse
     lacks: (selector, text) => page.until(`no "${text}" in ${selector}`, (s, x) =>
       ![...document.querySelectorAll(s)].some(e => e.textContent.includes(x)), selector, text),
     settle: () => page.until('save finished', () => ['', 'Saved'].includes(document.querySelector('#status').textContent)),
-    ready: () => page.until('board shown', () => !document.querySelector('#app').hidden && !!document.querySelector('.areas .area')),
+    ready: () => page.until('board shown', () => !document.querySelector('#app').hidden && document.querySelectorAll('#stones .stone').length === 10 && !!document.querySelector('.area')),
     async reload(wait = page.ready) {
       await page.settle()
       await page.eval(() => { window.stale = true })
