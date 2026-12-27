@@ -265,9 +265,6 @@ test('planning picks the period worth planning', () => {
     const {start, end, name, label} = planPeriod(horizon, L.parseDay(iso))
     return [start, end, name, label]
   }
-  assert.deepEqual(at('week', '2026-12-27'), ['2026-12-27', '2027-01-02', 'This week', 'Dec 27 – Jan 2'])
-  assert.deepEqual(at('week', '2027-01-01'), ['2026-12-27', '2027-01-02', 'This week', 'Dec 27 – Jan 2'], 'Friday is still this week')
-  assert.deepEqual(at('week', '2027-01-02'), ['2027-01-03', '2027-01-09', 'Next week', 'Jan 3 – Jan 9'], 'Saturday plans the next one')
   assert.deepEqual(at('month', '2027-02-10'), ['2027-02-01', '2027-02-28', 'This month', 'February 2027'])
   assert.deepEqual(at('month', '2026-12-27'), ['2027-01-01', '2027-01-31', 'Next month', 'January 2027'])
   assert.deepEqual(at('quarter', '2027-05-01'), ['2027-04-01', '2027-06-30', 'This quarter', 'Q2 2027'])
@@ -277,10 +274,10 @@ test('planning picks the period worth planning', () => {
 
 test('the plan in view is the shortest one running, else the next to start', () => {
   const plan = (id, horizon, start, end, createdAt = '1') => ({id, horizon, start, end, createdAt})
-  const plans = [plan('y', 'year', '2027-01-01', '2027-12-31'), plan('w', 'week', '2027-01-03', '2027-01-09'), plan('w2', 'week', '2027-01-03', '2027-01-09', '2')]
-  assert.equal(currentPlan(plans, '2027-01-05').id, 'w2', 'the newest of two')
-  assert.equal(currentPlan(plans, '2027-01-10').id, 'y')
-  assert.equal(currentPlan(plans, '2026-12-30').id, 'w2')
+  const plans = [plan('y', 'year', '2027-01-01', '2027-12-31'), plan('m', 'month', '2027-01-01', '2027-01-31'), plan('m2', 'month', '2027-01-01', '2027-01-31', '2')]
+  assert.equal(currentPlan(plans, '2027-01-05').id, 'm2', 'the newest of two')
+  assert.equal(currentPlan(plans, '2027-02-10').id, 'y')
+  assert.equal(currentPlan(plans, '2026-12-30').id, 'm2')
   assert.equal(currentPlan(plans, '2028-01-01'), null)
 })
 

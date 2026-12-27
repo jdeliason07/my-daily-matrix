@@ -27,6 +27,7 @@ export const HEADERS = {
 
 const JS = 'text/javascript; charset=utf-8'
 const HTML = 'text/html; charset=utf-8'
+const KEEP = {'Cache-Control': 'public, max-age=86400'}
 const STATIC = {
   '/': ['public/index.html', HTML],
   '/index.html': ['public/index.html', HTML],
@@ -35,6 +36,11 @@ const STATIC = {
   '/tour.js': ['public/tour.js', JS],
   '/plan.js': ['public/plan.js', JS],
   '/plan-logic.js': ['lib/plan.js', JS],
+  '/weekly.js': ['public/weekly.js', JS],
+  '/sound.js': ['public/sound.js', JS],
+  '/week.js': ['lib/week.js', JS],
+  '/session.js': ['lib/session.js', JS],
+  '/planning-cues.mjs': ['lib/planning-cues.mjs', JS],
   '/app.css': ['public/app.css', 'text/css; charset=utf-8'],
   '/logic.js': ['lib/logic.js', JS],
   '/merge.js': ['lib/merge.js', JS],
@@ -42,6 +48,8 @@ const STATIC = {
   '/apple-touch-icon.png': ['public/apple-touch-icon.png', 'image/png'],
   '/icon-192.png': ['public/icon-192.png', 'image/png'],
   '/icon-512.png': ['public/icon-512.png', 'image/png'],
+  '/audio/energy.mp3': ['public/audio/energy.mp3', 'audio/mpeg', KEEP],
+  '/audio/focus-loop.mp3': ['public/audio/focus-loop.mp3', 'audio/mpeg', KEEP],
 }
 
 export function configFromEnv(env = process.env) {
@@ -276,7 +284,7 @@ export function createServer(options = {}) {
     if (req.method === 'GET') {
       if (Object.hasOwn(STATIC, url.pathname)) return sendFile(res, ...STATIC[url.pathname])
       const photo = /^\/vision\/([a-z0-9-]+\.jpg)$/.exec(url.pathname)
-      if (photo) return sendFile(res, `public/vision/${photo[1]}`, 'image/jpeg', {'Cache-Control': 'public, max-age=86400'})
+      if (photo) return sendFile(res, `public/vision/${photo[1]}`, 'image/jpeg', KEEP)
     }
     notFound(res)
   }

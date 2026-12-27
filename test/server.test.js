@@ -72,6 +72,23 @@ test('nothing personal is public', async t => {
   }
 })
 
+test('planning files are served by name with the right types, and nothing beside them is', async t => {
+  const {base, call} = await serve(t)
+  const script = 'text/javascript; charset=utf-8'
+  for (const [route, file, type] of [
+    ['/planning-cues.mjs', 'lib/planning-cues.mjs', script], ['/session.js', 'lib/session.js', script], ['/week.js', 'lib/week.js', script],
+    ['/weekly.js', 'public/weekly.js', script], ['/sound.js', 'public/sound.js', script],
+    ['/audio/energy.mp3', 'public/audio/energy.mp3', 'audio/mpeg'], ['/audio/focus-loop.mp3', 'public/audio/focus-loop.mp3', 'audio/mpeg'],
+  ]) {
+    const res = await fetch(base + route)
+    assert.deepEqual([res.status, res.headers.get('content-type')], [200, type], route)
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), await readFile(new URL(`../${file}`, import.meta.url)), route)
+  }
+  for (const route of ['/audio/', '/audio/other.mp3', '/audio/..%2f..%2fserver.js', '/lib/week.js', '/test/week.test.js', '/test-support/browser.js', '/planning-cues.test.mjs']) {
+    assert.equal((await call(route)).status, 404, route)
+  }
+})
+
 test('password sign-in, rate limit and sign-out', async t => {
   const {call, login, setCookie} = await serve(t)
   assert.equal((await login('wrong password!')).status, 401)

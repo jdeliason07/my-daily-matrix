@@ -2,10 +2,11 @@ import {jsonEq, mergeStores} from '/merge.js'
 import {createDemo} from '/tour.js'
 import {createPlanner} from '/plan.js'
 import {currentPlan} from '/plan-logic.js'
+import {applyWeek, plannedWeeks, weekRecord, whenLabel} from '/week.js'
 import {
   AREAS, AREA_CYCLE, HZ, Q2_TARGET, addDays, allGoals, areaName, denverISODate, denverParts, dueLabel, fillStore, formatShort,
   goalsOf, isVisionImageUrl, isoDay, linkCounts, linkText, msUntilNextDenverDay, openCounts, parseDay, q2Label,
-  quadrant, quarterlyGoalCount, quarterlyHeading, streak, todayDenver, trendWeeks, urgent, visible, weekDays, weekShare, weekStart,
+  quadrant, quarterlyGoalCount, quarterlyHeading, sameText, streak, todayDenver, trendWeeks, uniqueSlug, urgent, visible, weekDays, weekShare, weekStart,
 } from '/logic.js'
 
 const $ = id => document.getElementById(id)
@@ -79,14 +80,6 @@ const todayISO = () => denverISODate()
 const longDate = iso => (iso ? parseDay(iso).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}) : '')
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
-const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'item'
-function uniqueSlug(text, items) {
-  const taken = new Set(items.map(i => i.id))
-  const root = slug(text)
-  let id = root
-  for (let n = 2; taken.has(id); n++) id = `${root}-${n}`
-  return id
-}
 function uniqueListId(prefix, items) {
   const taken = new Set(items.map(i => i.id))
   let id
@@ -114,6 +107,7 @@ function show(screen) {
 
 function showGate() {
   closeLightbox()
+  planner.suspend()
   show('gate')
   $('login').hidden = !config.password
   $('gh-link').hidden = !config.github
@@ -759,8 +753,6 @@ function editArea(area, fn) {
   store.goals[area] = goals
 }
 
-const sameText = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase()
-
 function areaGoalRow(area, hz, goal) {
   const find = () => {
     const goals = goalsOf(store, area)
@@ -1176,7 +1168,7 @@ function renderLightbox() {
 
 // Each entry: the element that holds any open editor, and the function that redraws it.
 const SECTIONS = [
-  ['plan-card', renderPlan],
+  ['week-card', renderWeek], ['plan-card', renderPlan],
   ['today', renderHeader], ['ideas-body', renderIdeas], ['q1', renderMatrix], ['habits-body', renderHabits],
   ['priorities-body', renderPriorities], ['roles-body', renderRoles], ['quarterly-body', renderQuarterly],
   ['areas', renderGoals], ['mission-body', renderMission], ['wins-body', renderWins], ['vision-body', renderVision],
@@ -1242,6 +1234,55 @@ const demo = createDemo({
 
 /* ---- planning sessions ---- */
 
+// The chosen few, above everything else. Each row is the same task that sits in the matrix.
+function renderWeek() {
+  const weeks = plannedWeeks(store, today())
+  $('week-card').hidden = !weeks.length
+  paint($('week-card'), weeks.map(({week, current, label, items}) => h('div', {class: 'paper week-list', 'data-week': week},
+    h('div', {class: 'bar'},
+      h('h2', {tabindex: '-1'}, current ? ['This week ', h('small', {}, label)] : `Week of ${label}`),
+      button('btn-link', 'Edit', event => planner.editWeek(week, event.currentTarget), {'aria-label': `Edit the plan for ${label}`, 'data-k': `week:${week}:edit`})),
+    h('ol', {}, items.map(item => commitRow(item, `week:${week}:${item.taskId}`))))))
+}
+
+function commitRow({task, taskId, action, roleNow, ...item}, key) {
+  const about = [roleNow, whenLabel(item), task && !sameText(task.title, action) && `Task: ${task.title}`, !task && 'No longer on your board']
+  return h('li', {class: `commit${task?.done ? ' done' : ''}`},
+    h('input', {type: 'checkbox', checked: !!task?.done, disabled: !task, 'aria-label': `Done: ${action}`, 'data-k': key,
+      onchange: event => {
+        const {checked} = event.target
+        if (checked) justChecked = key
+        change(() => {
+          const target = byId(store.tasks, taskId)
+          if (target && !!target.done !== checked) setTaskDone(target, checked)
+        })
+      }}),
+    h('div', {class: 'tt'}, h('span', {}, action), h('span', {class: 'why'}, about.filter(Boolean).join(' · '))))
+}
+
+// Everything a weekly plan changes goes in one save. If it fails, all of it comes back off the board.
+async function saveWeek(draft) {
+  const before = clone(store)
+  let after
+  let undone = false
+  const ok = await optimistic(() => {
+    applyWeek(store, draft)
+    after = clone(store)
+  }, () => {
+    undone = true
+    store = normalize(mergeStores(after, before, store).store)
+  })
+  if (ok && weekRecord(store, draft.week)?.savedAt === draft.stamp) return 'saved'
+  return undone ? 'failed' : 'conflict' // on a conflict the newer saved copy is already on screen
+}
+
+function showWeek(week) {
+  const list = document.querySelector(`#week-card [data-week="${week}"]`)
+  $('week-card').classList.add('in')
+  list?.scrollIntoView({block: 'center'})
+  list?.querySelector('h2').focus({preventScroll: true})
+}
+
 function renderPlan() {
   const plan = currentPlan(store.plans, todayISO())
   const wins = plan?.wins ?? []
@@ -1254,7 +1295,7 @@ function renderPlan() {
     button('btn-link', 'Read the plan', event => planner.openPlan(byId(store.plans, plan.id), event.currentTarget))))
 }
 
-const SPAN_DAYS = {week: 7, month: 30, quarter: 91, year: 365}
+const SPAN_DAYS = {month: 30, quarter: 91, year: 365}
 
 // What the board already knows about the past span, to jog an honest memory.
 function reviewFacts(span) {
@@ -1277,7 +1318,7 @@ function savePlan(plan, chosen) {
   return optimistic(() => {
     store.plans.push(plan)
     for (const {kind, id, name, text, due} of chosen) {
-      if (plan.horizon === 'week' || plan.horizon === 'month') {
+      if (plan.horizon === 'month') {
         if (store.tasks.some(t => !t.done && sameText(t.title, text))) continue
         const task = {
           id: uniqueSlug(text, store.tasks), title: text, due, done: false, doneOn: null, doneQuadrant: null, important: true,
@@ -1308,7 +1349,7 @@ function savePlan(plan, chosen) {
   }, () => undo.reverse().forEach(back => back()))
 }
 
-const planner = createPlanner({h, today, getStore: () => store, areas: AREAS, goalsOf, reviewFacts, savePlan})
+const planner = createPlanner({h, today, getStore: () => store, areas: AREAS, goalsOf, reviewFacts, savePlan, saveWeek, showWeek})
 
 const DOCK = {top: 'header', habits: '[data-fold="habits"]', goals: '[data-fold="quarterly"]', vision: '[data-fold="vision"]'}
 
@@ -1372,12 +1413,13 @@ let started = false
 function start() {
   show('app')
   renderSafe()
-  if (started) return
+  if (started) return planner.restore()
   started = true
   revealOnScroll()
   markDock()
   startMidnightClock()
   demo.firstRun()
+  if (!demo.active()) planner.restore()
   setInterval(poll, config.pollMs)
   document.addEventListener('visibilitychange', poll)
   window.addEventListener('focus', poll)

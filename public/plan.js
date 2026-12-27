@@ -1,6 +1,9 @@
-// The planning session: opening words, a guided priming with a rising sun, then the plan itself.
-// Nothing is saved until the last screen. Answers wait in this tab until then.
+// Planning: the opening words, then a choice of span. A week goes to weekly.js. A month, quarter or
+// year is primed and planned here. Nothing is saved until the last screen; answers wait in this tab.
 import {HORIZONS, LENGTHS, WORDS, planPeriod, primingScript, scriptMinutes} from '/plan-logic.js'
+import {voice as speaker} from '/sound.js'
+import {planningWeek, weekLabel} from '/week.js'
+import {createWeekly} from '/weekly.js'
 
 const DRAFT = 'daily-matrix-plan-draft'
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
@@ -192,33 +195,11 @@ function createMusic() {
   }
 }
 
-/* ---------- voice: the device's own ---------- */
-
 const speech = window.speechSynthesis
-function bestVoice() {
-  const voices = speech.getVoices().filter(v => /^en[-_]/i.test(v.lang))
-  for (const wish of [/premium/i, /enhanced|natural/i, /google us english/i, /samantha|ava|allison|aaron|evan/i]) {
-    const found = voices.find(v => wish.test(v.name))
-    if (found) return found
-  }
-  return voices.find(v => /en[-_]us/i.test(v.lang)) ?? voices[0]
-}
-// Resolves when the words are finished, or after a limit, because some browsers never report the end.
-function say(text) {
-  return new Promise(resolve => {
-    const words = new SpeechSynthesisUtterance(text)
-    words.voice = bestVoice() ?? null
-    words.rate = 0.84
-    words.pitch = 0.95
-    words.onend = words.onerror = resolve
-    setTimeout(resolve, 2500 + text.length * 130)
-    speech.speak(words)
-  })
-}
 
 /* ---------- the session ---------- */
 
-export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, savePlan}) {
+export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, savePlan, saveWeek, showWeek}) {
   const app = document.getElementById('app')
   let root = null
   let scene
@@ -252,7 +233,16 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
     }
   }
 
-  function open(from = null) {
+  const weekly = createWeekly({h, button, today, getStore, saveWeek, host: {
+    root: () => root, stage: (...args) => stage(...args), scene: values => scene.set(values), close: () => close(), showWeek,
+  }})
+  function week(view) {
+    music?.stop()
+    weekly.setUp()
+    view()
+  }
+
+  function open(from = null, view = null) {
     if (root) return
     opener = from
     draft = load() ?? fresh()
@@ -265,11 +255,15 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
     scene = createScene(root.querySelector('.scene'))
     music = createMusic()
     document.addEventListener('keydown', onKey)
-    welcome()
+    if (view) week(view)
+    else if (weekly.unfinished()) week(weekly.launch)
+    else welcome()
   }
 
   function close() {
+    if (!root) return
     stopPlayer()
+    weekly.tearDown()
     music?.stop()
     scene.stop()
     document.removeEventListener('keydown', onKey)
@@ -280,24 +274,29 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
   }
 
   function leave() {
-    if (!root.querySelector('.ask')) {
-      player?.pause(true)
-      const ask = h('div', {class: 'ask', role: 'alertdialog', 'aria-label': 'Leave planning?'}, h('div', {class: 'panel'},
-        h('h2', {}, 'Leave for now?'), h('p', {}, 'What you wrote stays in this tab, so you can pick it back up.'),
-        h('div', {class: 'row'}, button('pill', 'Leave', close), button('btn', 'Keep going', () => {
-          ask.remove()
-          player?.pause(false)
-        }))))
-      if (!draft.period) return close()
-      root.append(ask)
-      ask.querySelector('.btn').focus()
-    }
+    if (root.querySelector('.ask')) return
+    player?.pause(true)
+    const {title, text, leave: go, stay, back, onLeave} = weekly.active() ? weekly.question() ?? {} : draft.period ? {
+      title: 'Leave for now?', text: 'What you wrote stays in this tab, so you can pick it back up.', leave: 'Leave', stay: 'Keep going', back: () => player?.pause(false),
+    } : {}
+    if (!title) return close()
+    const ask = h('div', {class: 'ask', role: 'alertdialog', 'aria-label': title}, h('div', {class: 'panel'},
+      h('h2', {}, title), h('p', {}, text),
+      h('div', {class: 'row'}, button('pill', go, () => {
+        onLeave?.()
+        close()
+      }), button('btn', stay, () => {
+        ask.remove()
+        back()
+      }))))
+    root.append(ask)
+    ask.querySelector('.btn').focus()
   }
 
   function onKey(event) {
     if (event.key === 'Escape') {
       event.preventDefault()
-      return root.querySelector('.ask') ? root.querySelector('.ask .btn').click() : leave()
+      return root.querySelector('.ask') ? [...root.querySelectorAll('.ask .btn')].at(-1).click() : leave()
     }
     if (event.key === 'Tab') {
       const box = root.querySelector('.ask') ?? root
@@ -308,17 +307,20 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
         ;(event.shiftKey ? stops.at(-1) : stops[0])?.focus()
       }
     }
-    if (player && !root.querySelector('.ask')) player.key(event)
+    if (root.querySelector('.ask')) return
+    if (weekly.active()) weekly.key(event)
+    else player?.key(event)
   }
 
   // Swap what is on the stage. Each screen breathes in; the sun moves with it.
   function stage(light, ...nodes) {
-    scene.set({light, breath: 0, glow: 0})
-    root.classList.toggle('writing', light > 0.5) // shade the sunrise behind words you need to read
+    if (light !== null) scene.set({light, breath: 0, glow: 0})
+    root.classList.toggle('writing', light === null || light > 0.5) // shade the sunrise behind words you need to read
     const box = root.querySelector('.stage')
     box.className = 'stage'
     box.replaceChildren(...nodes.flat(Infinity).filter(Boolean))
     box.scrollTop = 0
+    root.classList.toggle('page', !!box.querySelector('.sheet')) // screens to read and fill in follow the light theme
     return box
   }
 
@@ -348,7 +350,7 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
     const last = [...plans].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0]
     stage(0.06, h('div', {class: 'sheet wide'},
       h('h1', {}, 'What are you creating?'),
-      h('div', {class: 'spans'}, HORIZONS.map(key => {
+      h('div', {class: 'spans'}, button('span', [h('b', {}, 'This week'), h('span', {}, weekLabel(planningWeek(today()).week))], () => week(weekly.launch)), HORIZONS.map(key => {
         const p = planPeriod(key, today())
         return button('span', [h('b', {}, p.name), h('span', {}, p.label)], () => {
           draft.period = p
@@ -415,7 +417,7 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
     if (span() === 'year') return areas.flatMap(a => goalsOf(store, a.key).y1.map(g => g.text))
     const quarter = store.quarterlyGoals.flatMap(s => s.goals.map(g => g.text))
     if (span() === 'quarter') return quarter
-    return [...quarter, ...store.tasks.filter(t => !t.done && t.important !== false).map(t => t.title)]
+    return [...quarter, ...store.tasks.filter(t => !t.done && t.important !== false).map(t => t.title)] // a month
   }
 
   // A year is planned by life area; shorter spans by role, or by area until there are roles.
@@ -600,12 +602,12 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
         line.kind === 'celebrate' && h('small', {class: 'hold'}, 'Press and hold')))
     }
     async function voice(text) {
-      speech?.cancel()
+      speaker.cancel()
       speaking = false
-      if (!draft.voice || !speech || !text) return
+      if (!draft.voice || !text) return
       const mine = at
       speaking = true
-      await say(text)
+      await speaker.speak(text)
       if (mine === at) speaking = false
     }
     function breathe() {
@@ -678,7 +680,7 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
       stop() {
         cancelAnimationFrame(raf)
         clearTimeout(idle)
-        speech?.cancel()
+        speaker.cancel()
         wake?.release?.()
         wake = null
         box.className = 'stage'
@@ -715,11 +717,7 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
   function review() {
     const list = items()
     const plan = {wins: clean(draft.wins), identity: clean(draft.identity), lights: clean(draft.lights)}
-    const where = {year: `your ${period().label} goals`, quarter: 'your quarterly goals', month: 'your matrix', week: 'your matrix'}[span()]
-    const days = span() === 'week'
-      ? Array.from({length: 7}, (_, i) => new Date(day(period().start).getFullYear(), day(period().start).getMonth(), day(period().start).getDate() + i))
-      : []
-    const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const where = {year: `your ${period().label} goals`, quarter: 'your quarterly goals', month: 'your matrix'}[span()]
     draft.due ??= {}
     const error = h('p', {class: 'err', role: 'alert'})
     const save = button('btn white', 'Make it real', async () => {
@@ -744,19 +742,13 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
           draft.skip = check.checked ? draft.skip.filter(k => k !== item.key) : [...draft.skip, item.key]
           keep()
         }})
-        const pick = days.length > 0 && h('select', {'aria-label': `Day for ${item.text}`, onchange: () => {
-          draft.due[item.key] = pick.value
-          keep()
-        }}, h('option', {value: ''}, 'Any day'), days.map(d => h('option', {value: iso(d)}, d.toLocaleDateString('en-US', {weekday: 'long'}))))
-        if (pick) pick.value = draft.due[item.key] ?? ''
         const date = span() === 'month' && h('input', {type: 'date', min: period().start, max: period().end, 'aria-label': `Date for ${item.text}`, onchange: () => {
           draft.due[item.key] = date.value
           keep()
         }})
         if (date) date.value = draft.due[item.key] ?? ''
-        return h('li', {}, check, h('span', {}, item.text, h('small', {}, item.name)), pick || date)
+        return h('li', {}, check, h('span', {}, item.text, h('small', {}, item.name)), date)
       }))),
-      span() === 'week' && list.length > 0 && h('p', {class: 'hint'}, 'Put these in your week first. Everything else fits around them.'),
       error, h('div', {class: 'row end'}, button('pill', 'Back', () => go(step - 1)), save)))
     save.focus({preventScroll: true})
     return null
@@ -786,9 +778,20 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
   }
 
   return {
-    open,
+    open: from => open(from),
     active: () => !!root,
-    forget,
+    forget() {
+      forget()
+      weekly.forget()
+    },
+    editWeek: (key, from) => open(from, () => weekly.edit(key)),
+    // The sign-in ran out. Step aside; the draft stays in this tab.
+    suspend: () => close(),
+    // After a refresh or a new sign-in, offer to carry on.
+    restore() {
+      const waiting = weekly.waiting()
+      if (waiting) open(null, waiting.edit ? () => weekly.edit(waiting.edit) : weekly.launch)
+    },
     openPlan(plan, from) {
       open(from)
       read(plan, close)

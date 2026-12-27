@@ -523,7 +523,7 @@ footer .pill{margin-bottom:8px}
 .facts li,.pairs li{padding-left:18px;position:relative;color:var(--ink);overflow-wrap:anywhere}
 .facts li::before,.pairs li::before{content:"";position:absolute;left:0;top:.62em;width:7px;height:7px;border-radius:50%;background:var(--lime)}
 .pairs ul{display:flex;flex-direction:column;gap:7px}
-.pairs section,.going,.sheet>section{padding:22px 24px;border-radius:26px;background:rgba(8,26,16,.64);border:1px solid rgba(255,255,255,.22);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+.pairs section,.going,.sheet>section:not(.note-box){padding:22px 24px;border-radius:26px;background:var(--panel);border:1px solid var(--panel-edge);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
 .won{padding:28px 30px;isolation:auto}
 .sheet:has(.won){isolation:isolate}
 .won .eyebrow{color:var(--muted)}
@@ -536,6 +536,95 @@ footer .pill{margin-bottom:8px}
 .long-text{white-space:pre-wrap;color:var(--ink)}
 .ask{position:absolute;inset:0;z-index:5;display:grid;place-items:center;padding:20px;background:rgba(3,10,6,.66);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 .panel{width:min(400px,100%);display:flex;flex-direction:column;gap:14px;padding:26px;border-radius:28px;background:#1C3A28;border:1px solid rgba(255,255,255,.3)}
+
+/* ---- weekly planning ---- */
+#week-card{display:flex;flex-direction:column;gap:16px}
+.week-list{padding:22px clamp(20px,3vw,32px) 14px}
+.week-list h2{font-size:clamp(24px,3vw,32px)}
+.week-list h2 small{font-size:15px;letter-spacing:0;color:var(--muted);margin-left:8px;white-space:nowrap}
+.week-list h2:focus{outline:none;box-shadow:none}
+.week-list ol{margin-top:8px}
+.commit{display:grid;grid-template-columns:26px minmax(0,1fr);gap:13px;padding:12px 0;border-top:1px solid var(--line)}
+.commit:first-child{border-top:0}
+.commit .tt{color:var(--ink);line-height:1.4;overflow-wrap:anywhere}
+.commit input:disabled{opacity:.4;cursor:default}
+
+.launch{gap:16px}
+.launch-note{min-height:24px;color:var(--text)}
+.launch-note .problem+.problem{margin-top:16px}
+.launch-note .row{margin-top:10px;flex-wrap:wrap}
+.launch .row{margin-top:0;flex-wrap:wrap}
+.launch .ask-text b{font-weight:500;color:var(--ink)}
+.week-picks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:min(420px,100%)}
+.week-pick{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:76px;padding:10px;border-radius:22px;border:1px solid var(--pill-edge);background:var(--pill);color:var(--ink);transition:background .3s var(--ease)}
+.week-pick b{font-size:19px;font-weight:400;letter-spacing:-.02em}
+.week-pick span{font-size:15px;color:var(--text)}
+.week-pick[aria-pressed=true]{background:#fff;border-color:#fff;color:var(--deep)}
+.week-pick[aria-pressed=true] span{color:#3C5142}
+.btn-link.inline{display:inline;min-height:0;margin:0;padding:6px 2px;font-size:inherit;color:var(--ink);text-decoration-color:currentColor}
+.settings{gap:12px}
+.set{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:44px}
+.set select{flex:1}
+input[type=range]{flex:0 1 180px;accent-color:var(--lime);height:44px;margin:0;background:none}
+
+.guide{width:min(760px,100%);display:flex;flex-direction:column;align-items:center;gap:20px;text-align:center;padding-bottom:110px}
+.guide .phase{font-size:clamp(18px,2.2vw,22px);font-weight:400;letter-spacing:-.01em;color:var(--text)}
+.guide .phase:focus{outline:none;box-shadow:none}
+.say{display:grid;gap:14px;align-content:center;min-height:5.2em}
+.say p{font-size:clamp(25px,3.7vw,42px);font-weight:300;letter-spacing:-.03em;line-height:1.24;color:#fff;text-wrap:pretty;overflow-wrap:anywhere;animation:rise .9s var(--ease) both}
+.open-eyes .say p+p,.open-eyes .say p:first-child:nth-last-child(n+2){font-size:clamp(21px,2.7vw,30px)}
+.left{min-height:32px;font-size:22px;font-weight:300;font-variant-numeric:tabular-nums;color:var(--text)}
+.act-row{flex-wrap:wrap;min-height:50px}
+.paused{flex:1 0 100%;color:var(--ink)}
+.player.steady{padding:0 14px;gap:8px;bottom:max(26px,calc(env(safe-area-inset-bottom) + 18px))}
+.player.steady .pill{padding:0 17px}
+.guiding{overflow-y:auto}
+.sunny .guide{padding-bottom:30vh}
+.guiding .journey{position:fixed}
+.guiding .player{position:fixed}
+
+.picked{display:flex;flex-direction:column}
+.picked li{display:grid;grid-template-columns:38px minmax(0,1fr) 44px 44px 44px;align-items:center;gap:0 8px;padding:7px 0;border-top:1px solid var(--line)}
+.picked li:first-child{border-top:0}
+.picked .icon{width:44px;color:var(--ink)}
+.sheet .row>input[type=text]{flex:1}
+.commit-rows{display:flex;flex-direction:column;gap:14px}
+.commit-row,.note-box{display:flex;flex-direction:column;gap:12px;padding:20px 22px;border-radius:26px;background:var(--panel);border:1px solid var(--panel-edge);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+.row-head{display:flex;align-items:center;gap:12px}
+.review h2{font-size:22px;font-weight:400;letter-spacing:-.02em}
+.when{display:flex;flex-wrap:wrap;gap:10px}
+.planner textarea.one{field-sizing:content;resize:none;min-height:54px;font-size:18px}
+.when select{flex:1 1 150px}
+.when input[type=text]{flex:3 1 220px}
+.planner select{max-width:100%}
+.planner select:disabled{opacity:.55}
+.link-line{display:flex;flex-direction:column;align-items:flex-start;gap:10px;font-size:15px;color:var(--text)}
+.link-line:empty{display:none}
+.agree{display:flex;align-items:center;gap:12px;min-height:44px;color:var(--ink)}
+.review summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--text);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px;list-style:none}
+.review summary::-webkit-details-marker{display:none}
+.note-box ul{display:flex;flex-direction:column;gap:8px;color:var(--ink)}
+.note-box li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;overflow-wrap:anywhere}
+.note-box input[type=date]{width:auto;min-height:44px;padding:6px 14px}
+.row.end{flex-wrap:wrap;gap:12px}
+.row.end .row{flex-wrap:wrap}
+.row.end .btn.white{margin-left:auto}
+
+/* Screens you read and fill in follow the light theme. The guided ones stay dim, because eyes are closed. */
+.planner{--panel:rgba(8,26,16,.64);--panel-edge:rgba(255,255,255,.22)}
+:root[data-theme="light"] .planner.page{
+  color-scheme:light;--ink:var(--deep);--text:#22362A;--muted:#46594A;--line:#C9D6C3;--field:#fff;--field-edge:#A9BDA6;--pill:rgba(255,255,255,.86);--pill-hover:#fff;--pill-edge:#BFCFBB;
+  --focus:#2E5B3E;--halo:rgba(143,174,148,.5);--on:var(--green);--on-ink:#fff;--ring:#5F8067;--panel:rgba(255,255,255,.82);--panel-edge:#D3DECC
+}
+:root[data-theme="light"] .planner.page::after{opacity:1;mix-blend-mode:normal;background:linear-gradient(rgba(233,240,228,.95),rgba(244,247,238,.93))}
+:root[data-theme="light"] .planner.page :is(.btn.white,.week-pick[aria-pressed=true],.vision-kind[aria-pressed=true]){background:var(--green);border-color:var(--green);color:#fff}
+:root[data-theme="light"] .planner.page .week-pick[aria-pressed=true] span{color:#E4EFE0}
+:root[data-theme="light"] .planner.page .btn.white:hover{background:#376B4A}
+:root[data-theme="light"] .planner.page .span{background:rgba(255,255,255,.82)}
+:root[data-theme="light"] .planner.page option{background:#fff;color:var(--deep)}
+:root[data-theme="light"] .planner.page input[type=range]{accent-color:var(--green)}
+:root[data-theme="light"] .planner.page .panel{background:#F4F7EE;border-color:#D3DECC}
+:root[data-theme="light"] .planner.page :is(.facts,.pairs) li::before{background:var(--green)}
 
 /* the guided part */
 .playing{overflow:hidden;cursor:default;user-select:none;-webkit-user-select:none;touch-action:manipulation}

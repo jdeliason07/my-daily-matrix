@@ -64,9 +64,24 @@ The styles are in `public/app.css`: one set of color variables for dark (the def
 
 ## Planning sessions
 
-**Plan** opens a guided session for a week, month, quarter or year. The order follows Casey Baugh's Sunday Planning worksheet: who am I, priming (gratitude, prayer, three goals already done), what lights me up, biggest opportunities, roles and goals, then an honest look back. The guided part draws its own sunrise, makes its own music, and speaks with the device's voice, so there is nothing to download.
+**Plan** opens a choice of week, month, quarter or year.
 
-Nothing is saved until **Make it real**. Then the session is kept in `store.json` under `plans`, and the items you leave checked go to the matrix (week, month), the quarterly goals (quarter) or the yearly goals (year). Until then answers stay in that browser tab.
+### A week
+
+About 41 to 49 minutes, with a journal and pen: thirty seconds of movement, a look back at last week, four memories (gratitude, coincidence, earned success, love), listing your roles, then one action for each of the three to five you underline. It ends with a short briefing and five minutes of rest.
+
+- The words and timings live only in `lib/planning-cues.mjs`. `lib/session.js` plays them, `lib/week.js` holds the rules, `public/weekly.js` the screens, and `public/sound.js` the music, bell and voice.
+- **What you write on paper stays on paper.** The app asks only for the underlined roles and the actions you want on your board.
+- **Save week** makes one change: any new roles, one important task per role, and the week itself. A planned day is not a due date, so it never makes a task urgent. Linking a task you already have changes nothing about it unless you tick it.
+- Weeks are kept in `store.json` under `weeklyPlans`, keyed by their Sunday, with the wording you chose. If the same week was saved on two devices, the app asks which to keep.
+- The voice is one that runs on your device. Online voices are never used, because they would send your plan to another company.
+- Until you save, the session lives in that browser tab. Refreshing offers to resume at the same second. Closing the tab or signing out clears it.
+
+### A month, quarter or year
+
+The order follows Casey Baugh's Sunday Planning worksheet: who am I, priming (gratitude, prayer, three goals already done), what lights me up, biggest opportunities, roles and goals, then an honest look back. The guided part makes its own music.
+
+Nothing is saved until **Make it real**. Then the session is kept in `store.json` under `plans`, and the items you leave checked go to the matrix (month), the quarterly goals (quarter) or the yearly goals (year). Until then answers stay in that browser tab.
 
 ## How saving works
 
