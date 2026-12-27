@@ -1,8 +1,9 @@
 import {jsonEq, mergeStores} from '/merge.js'
+import {createDemo} from '/tour.js'
 import {
-  AREAS, AREA_CYCLE, HZ, Q2_TARGET, allGoals, areaName, denverISODate, dueLabel, fillStore, formatLong, formatShort,
-  goalsOf, isVisionImageUrl, isoDay, last7, linkCounts, linkText, msUntilNextDenverDay, openCounts, parseDay, q2Label,
-  quadrant, quarterlyGoalCount, quarterlyHeading, streak, todayDenver, trendWeeks, urgent, visible, weekDays, weekShare,
+  AREAS, AREA_CYCLE, HZ, Q2_TARGET, addDays, allGoals, areaName, denverISODate, denverParts, dueLabel, fillStore, formatShort,
+  goalsOf, isVisionImageUrl, isoDay, linkCounts, linkText, msUntilNextDenverDay, openCounts, parseDay, q2Label,
+  quadrant, quarterlyGoalCount, quarterlyHeading, streak, todayDenver, trendWeeks, urgent, visible, weekDays, weekShare, weekStart,
 } from '/logic.js'
 
 const $ = id => document.getElementById(id)
@@ -32,6 +33,19 @@ const button = (cls, label, onclick, props = {}) => h('button', {type: 'button',
 const iconButton = (glyph, label, onclick, props = {}) =>
   button('icon', glyph, onclick, {title: label, 'aria-label': label, ...props})
 
+function icon(path) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('aria-hidden', 'true')
+  svg.innerHTML = `<path d="${path}"/>` // constants below, never user text
+  return svg
+}
+const CHECK = 'M5 12.8 10 17.500 19.500 7'
+const LEAF = 'M5 20C6 13 9 9 15 7M7.500 16.500C5 9 11 4 20 4c0 9-5 14.500-12.500 12.500z'
+
+// The circle someone just checked, so its redraw can animate the fill once.
+let justChecked = ''
+
 // Replace a section's contents, keeping half-typed text and keyboard focus (matched by data-k).
 function paint(root, ...nodes) {
   const typed = new Map()
@@ -40,6 +54,7 @@ function paint(root, ...nodes) {
   root.replaceChildren(...nodes.flat(Infinity).filter(Boolean))
   for (const el of root.querySelectorAll('input[type=text][data-k]')) if (typed.has(el.dataset.k)) el.value = typed.get(el.dataset.k)
   if (focused) [...root.querySelectorAll('[data-k]')].find(el => el.dataset.k === focused)?.focus({preventScroll: true})
+  if (justChecked) [...root.querySelectorAll('[data-k]')].find(el => el.dataset.k === justChecked)?.classList.add('pop')
 }
 
 // Cmd/Ctrl+Enter submits and Escape cancels, in every multi-line editor.
@@ -237,6 +252,7 @@ async function optimistic(add, undo) {
 function change(edit) {
   edit()
   renderSafe()
+  justChecked = ''
   queueSave()
 }
 
@@ -339,10 +355,17 @@ function linksLine(match) {
 
 /* ---------- header ---------- */
 
+function greet() {
+  const {hour} = denverParts(now())
+  const part = hour < 5 ? 'night' : hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening'
+  const day = today()
+  $('today').textContent = `${day.toLocaleDateString('en-US', {weekday: 'long'})} ${part}, ${day.toLocaleDateString('en-US', {month: 'long', day: 'numeric'})}`
+}
+
 function renderHeader() {
   const day = today()
+  greet()
   const {doNow, open} = openCounts(store.tasks, day)
-  $('today').textContent = formatLong(day)
   $('s-now').textContent = doNow
   $('s-open').textContent = open
 
@@ -359,8 +382,8 @@ function renderHeader() {
     const stat = weekShare(store, week)
     const tall = stat.pct == null ? 0 : Math.max(2, stat.pct * height)
     const bar = svg('rect', {
-      x: (i * (132 - 16) / 5).toFixed(1), y: (base - tall).toFixed(1), width: 16, height: tall.toFixed(1), rx: 2,
-      style: `fill:var(${i === 5 ? '--q2' : '--line'})`,
+      x: (i * (132 - 16) / 5).toFixed(1), y: (base - tall).toFixed(1), width: 16, height: tall.toFixed(1), rx: 4,
+      style: `stroke:none;fill:var(${i === 5 ? '--chart-now' : '--chart'})`,
     })
     const when = `Week of ${formatShort(parseDay(week))}: `
     bar.append(svg('title', {}, when + (stat.n
@@ -463,20 +486,24 @@ function taskRow(task, day) {
     if (target) fn(target)
   })
   const due = dueLabel(task.due, day)
-  const why = [task.project, task.reason].filter(Boolean).join(' · ')
+  const ranked = store.priorities.length > 0
+  const why = [!ranked && task.project, task.reason].filter(Boolean).join(' · ')
   return h('li', {class: `task${task.done ? ' done' : ''}`, 'data-id': id},
     h('input', {type: 'checkbox', checked: !!task.done, 'aria-label': `Done: ${task.title}`, 'data-k': `${id}:done`,
       onchange: event => {
         const {checked} = event.target
+        if (checked) justChecked = `${id}:done`
         edit(t => setTaskDone(t, checked))()
       }}),
     h('div', {class: 'tt'}, h('span', {}, task.title), why && h('span', {class: 'why'}, why)),
     h('div', {class: 'meta'},
-      store.roles.length > 0 && button('chip', TAGS.role.name(task.role) || 'No role',
+      due && h('span', {class: `due${!task.done && urgent(task, day) ? ' hot' : ''}`}, due),
+      store.roles.length > 0 && button(`chip${TAGS.role.name(task.role) ? '' : ' unset'}`, TAGS.role.name(task.role) || 'No role',
         edit(t => { t.role = cycle(TAGS.role.values(), t.role ?? '') }), {title: 'Change role', 'data-k': `${id}:role`}),
       button('chip', areaName(task.area), edit(t => { t.area = cycle(AREA_CYCLE, t.area) }),
         {title: 'Change life area', 'data-k': `${id}:area`}),
-      due && h('span', {class: `due${urgent(task, day) ? ' hot' : ''}`}, due)),
+      ranked && button(`chip${task.project ? '' : ' unset'}`, task.project || 'No priority',
+        edit(t => { t.project = cycle(TAGS.priority.values(), t.project ?? '') }), {title: 'Change priority', 'data-k': `${id}:priority`})),
     h('div', {class: 'act'},
       iconButton('⇅', task.important === false ? 'Mark important' : 'Mark not important', edit(t => {
         t.important = t.important === false
@@ -518,35 +545,47 @@ function toggleHabit(habitId, day) {
   else entry.done[habitId] = true
 }
 
+let weeksBack = 0 // which week the grid shows; 0 is this one
+
 function renderHabits() {
   const {habits, habitlog} = store
   setMeta('habits', habits.length && plural(habits.length, 'habit'))
   if (!habits.length) return paint($('habits-body'), h('div', {class: 'blank'}, 'No daily habits yet. Use Edit habits to add them.'))
   const day = today()
-  const days = last7(day)
-  const isToday = d => isoDay(d) === isoDay(day)
-  const scrolled = $('habits-body').querySelector('.hscroll')?.scrollLeft ?? 0
-  paint($('habits-body'), h('div', {class: 'hscroll'}, h('div', {class: 'hgrid'},
-    h('div'),
-    days.map(d => h('div', {class: `dh${isToday(d) ? ' today' : ''}`},
-      d.toLocaleDateString('en-US', {weekday: 'narrow'}), h('br'), String(d.getDate()))),
-    h('div', {class: 'dh'}, 'streak'),
-    habits.map(habit => {
-      const n = streak(habitlog, habit.id, day)
-      return [
-        h('div', {class: 'hn'}, habit.name,
-          tagChips(['role', 'area', 'priority'], habit, habit.id, () => byId(store.habits, habit.id))),
-        days.map(d => {
-          const iso = isoDay(d)
-          const on = !!habitlog[iso]?.done?.[habit.id]
-          return button(`cell${on ? ' on' : ''}${isToday(d) ? ' today' : ''}`, on ? '✓' : '',
-            () => change(() => toggleHabit(habit.id, iso)),
-            {'aria-label': `${habit.name}, ${formatShort(d)}`, 'aria-pressed': String(on), 'data-k': `${habit.id}:${iso}`})
-        }),
-        h('div', {class: 'streak'}, h('b', {}, String(n)), n === 1 ? ' day' : ' days'),
-      ]
-    }))))
-  $('habits-body').querySelector('.hscroll').scrollLeft = scrolled // on a phone, stay on today's column
+  const todayIso = isoDay(day)
+  const first = addDays(weekStart(day), -7 * weeksBack)
+  const days = Array.from({length: 7}, (_, i) => addDays(first, i))
+  const step = by => () => {
+    weeksBack += by
+    renderHabits()
+  }
+  paint($('habits-body'),
+    h('div', {class: 'week-bar'},
+      button('round', '‹', step(1), {'aria-label': 'Earlier week', 'data-k': 'week-back'}),
+      h('span', {'aria-live': 'polite'}, weeksBack ? `${formatShort(days[0])} – ${formatShort(days[6])}` : 'This week'),
+      button('round', '›', step(-1), {'aria-label': 'Later week', disabled: !weeksBack, 'data-k': 'week-next'})),
+    h('div', {},
+      h('div', {class: 'habit days'}, h('span'), days.map(d => {
+        const now = isoDay(d) === todayIso
+        return h('span', {class: now ? 'now' : ''}, now ? 'Today' : d.toLocaleDateString('en-US', {weekday: 'short'}).slice(0, 2))
+      }), h('span')),
+      habits.map(habit => {
+        const n = streak(habitlog, habit.id, day)
+        return h('div', {class: 'habit'},
+          h('div', {class: 'hn'}, habit.name,
+            tagChips(['role', 'area', 'priority'], habit, habit.id, () => byId(store.habits, habit.id))),
+          days.map(d => {
+            const iso = isoDay(d)
+            const on = !!habitlog[iso]?.done?.[habit.id]
+            const state = `${on ? ' on' : ''}${iso === todayIso ? ' today' : ''}${iso > todayIso ? ' future' : ''}`
+            const key = `${habit.id}:${iso}`
+            return button(`cell${state}`, on ? icon(CHECK) : iso === todayIso ? icon(LEAF) : '', () => {
+              if (!on) justChecked = key
+              change(() => toggleHabit(habit.id, iso))
+            }, {'aria-label': `${habit.name}, ${formatShort(d)}`, 'aria-pressed': String(on), disabled: iso > todayIso, 'data-k': key})
+          }),
+          h('div', {class: 'streak'}, icon(LEAF), h('span', {}, h('b', {}, String(n)), n === 1 ? ' day' : ' days')))
+      })))
 }
 
 // Rebuild a named list from textarea lines, keeping whatever already belongs to each name.
@@ -822,9 +861,9 @@ function renderWins() {
       quarterly ? 'Quarterly' : HZ.find(z => z.k === win.horizon)?.name,
       longDate(win.doneOn),
     ].filter(Boolean).join(' · ')
-    return h('li', {class: 'win'}, h('span', {class: 'mark', 'aria-hidden': 'true'}, '✓'),
+    return h('li', {class: 'win'}, h('span', {class: 'mark-ok'}, icon(CHECK)),
       h('div', {class: 'wt'}, win.text, h('span', {class: 'wm'}, line)),
-      button('btn-link', 'Restore', () => change(() => restoreWin(win)), {'aria-label': `Restore ${win.text}`}))
+      button('btn-link', 'Reopen', () => change(() => restoreWin(win)), {'aria-label': `Reopen ${win.text}`}))
   })))
 }
 
@@ -843,6 +882,7 @@ function renderBucket() {
       h('input', {type: 'checkbox', checked: !!done, 'aria-label': `Done: ${text}`, 'data-k': `${id}:done`,
         onchange: event => {
           const {checked} = event.target
+          if (checked) justChecked = `${id}:done`
           change(() => Object.assign(byId(store.bucketList, id) ?? {}, {done: checked, doneOn: checked ? todayISO() : null}))
         }}),
       h('div', {class: 'bucket-text'}, h('span', {}, text), note && h('span', {class: 'why'}, note),
@@ -1045,7 +1085,7 @@ function visionTile(tile, i, count) {
     h('div', {class: 'vision-copy'},
       tag && h('span', {class: 'vision-tag'}, tag),
       h('div', {class: 'vision-title'}, title),
-      caption && (kind === 'image' || caption !== title) && h('div', {class: 'vision-caption'}, caption)),
+      caption && kind === 'image' && h('div', {class: 'vision-caption'}, caption)),
     h('div', {class: 'vision-tile-actions'},
       iconButton('‹', `Move ${title} left`, act(() => moveTile(id, -1)), {disabled: i === 0, 'data-k': `${id}:left`}),
       iconButton('›', `Move ${title} right`, act(() => moveTile(id, 1)), {disabled: i === count - 1, 'data-k': `${id}:right`})))
@@ -1106,7 +1146,7 @@ function renderLightbox() {
     visionMedia(tile, ''),
     tile.tag && h('span', {class: 'vision-tag'}, tile.tag),
     h('h3', {}, tile.title),
-    tile.caption && tile.caption !== tile.title && h('div', {class: 'vision-caption'}, tile.caption),
+    tile.caption && tile.kind === 'image' && h('div', {class: 'vision-caption'}, tile.caption),
     h('div', {class: 'vision-dialog-bar'},
       h('span', {class: 'hint sub'}, `${i + 1} of ${tiles.length}`),
       button('btn ghost', 'Move left', () => moveTile(id, -1), {disabled: i === 0, 'data-k': 'lb-left'}),
@@ -1128,7 +1168,7 @@ const SECTIONS = [
   ['areas', renderGoals], ['mission-body', renderMission], ['wins-body', renderWins], ['vision-body', renderVision],
   ['bucket-body', renderBucket],
 ]
-const editorOpen = () => !!document.querySelector(`#app :is(${OPEN_EDITOR}, .vision-add)`) || !!lightboxId
+const editorOpen = () => !!document.querySelector(`#app :is(${OPEN_EDITOR}, .vision-add)`) || !!lightboxId || demo.active()
 let renderedDay = ''
 
 // Redraw everything except a section someone is typing in.
@@ -1173,10 +1213,53 @@ function editSection(key) {
   })
 }
 
+/* ---------- demo, dock, arriving on scroll ---------- */
+
+const demo = createDemo({
+  expandFold,
+  foldState,
+  applyFolds,
+  hasTasks: () => !!document.querySelector('.task'),
+  writeIdea() {
+    expandFold('ideas')
+    $('idea-text').focus()
+  },
+})
+
+const DOCK = {top: 'header', habits: '[data-fold="habits"]', goals: '[data-fold="quarterly"]', vision: '[data-fold="vision"]'}
+
+function markDock() {
+  const line = innerHeight * 0.4
+  const atEnd = scrollY + innerHeight > document.documentElement.scrollHeight - 4
+  const passed = Object.keys(DOCK).filter(key => document.querySelector(DOCK[key]).getBoundingClientRect().top <= line)
+  const current = atEnd && scrollY > 0 ? 'vision' : passed.at(-1) ?? 'top'
+  for (const el of document.querySelectorAll('[data-go]')) el.setAttribute('aria-current', String(el.dataset.go === current))
+}
+
+function goTo(key) {
+  if (key === 'goals') foldState.quarterly = true
+  if (key !== 'top') expandFold(key)
+  const top = key === 'top' ? 0 : document.querySelector(DOCK[key]).getBoundingClientRect().top + scrollY - 14
+  scrollTo({top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'})
+}
+
+function revealOnScroll() {
+  const io = new IntersectionObserver(entries => {
+    for (const {isIntersecting, target} of entries) {
+      if (!isIntersecting) continue
+      target.classList.add('in')
+      io.unobserve(target)
+    }
+  }, {rootMargin: '0px 0px -6% 0px'})
+  document.documentElement.classList.add('anim')
+  for (const el of document.querySelectorAll('.reveal')) io.observe(el)
+}
+
 /* ---------- start-up ---------- */
 
 async function poll() {
   if (!store || $('app').hidden || document.hidden) return
+  greet()
   if (renderedDay !== todayISO()) renderSafe() // the device slept past midnight
   if (dirty && !saving) return runSave()
   if (dirty || saving || editorOpen()) return
@@ -1207,7 +1290,10 @@ function start() {
   renderSafe()
   if (started) return
   started = true
+  revealOnScroll()
+  markDock()
   startMidnightClock()
+  demo.firstRun()
   setInterval(poll, config.pollMs)
   document.addEventListener('visibilitychange', poll)
   window.addEventListener('focus', poll)
@@ -1283,6 +1369,12 @@ function wire() {
     }
   })
   mobile.addEventListener('change', applyFolds)
+  window.addEventListener('scroll', markDock, {passive: true})
+  $('demo-btn').addEventListener('click', event => demo.open(event.currentTarget))
+  document.querySelector('.dock').addEventListener('click', event => {
+    const key = event.target.closest('[data-go]')?.dataset.go
+    if (key) goTo(key)
+  })
   window.addEventListener('resize', applyFolds)
 
   $('lightbox').addEventListener('click', event => {

@@ -58,6 +58,10 @@ If a setting is missing, the page lists what is still needed.
 
 **Optional GitHub sign-in.** Create an OAuth app with the callback `https://YOUR-DOMAIN/auth/github/callback`. It asks only for `read:user`, and only logins in `ALLOWED_GITHUB_LOGINS` are accepted. Saves still use `GITHUB_TOKEN`.
 
+## The look and the demo
+
+The styles are in `public/app.css`: one set of color variables for dark (the default) and one for light. The first visit on each device plays a short demo, four slides and then a spotlight tour, from `public/tour.js`. The **?** button replays it. The demo only looks at the page; it never changes your data, and the note that you've seen it stays in that browser.
+
 ## How saving works
 
 Each change sends the whole store plus the SHA of the version it was based on. If the file has moved on, the server does a three-way merge: edits to different fields are combined, and edits to the same field get a 409, after which the page reloads the newer copy. Loading never writes. Open pages check for changes every 15 seconds.
@@ -66,6 +70,7 @@ Each change sends the whole store plus the SHA of the version it was based on. I
 
 - Schema `goals-daily-matrix/1`. Dates and "today" use America/Denver. Weeks start on Sunday.
 - Urgent means overdue or due within 2 days. A task with no date is never urgent.
+- The habit grid shows a Sunday to Saturday week. The arrow goes back to earlier weeks, so a missed day can still be filled in.
 - The Q2 target is 65% of finished tasks. Finished tasks show only on the day they were finished.
 - Life areas are Physical, Spiritual, Financial, Relational and Individual, plus Other on tasks.
 - New tasks are not auto-tagged. They start important, in Other, with no role, and the note "Not auto-sorted. Tap ⇅ if it isn't important."

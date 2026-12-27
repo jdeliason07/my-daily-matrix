@@ -32,6 +32,8 @@ const STATIC = {
   '/index.html': ['public/index.html', HTML],
   '/app.js': ['public/app.js', JS],
   '/theme.js': ['public/theme.js', JS],
+  '/tour.js': ['public/tour.js', JS],
+  '/app.css': ['public/app.css', 'text/css; charset=utf-8'],
   '/logic.js': ['lib/logic.js', JS],
   '/merge.js': ['lib/merge.js', JS],
   '/manifest.webmanifest': ['public/manifest.webmanifest', 'application/manifest+json; charset=utf-8'],

@@ -66,7 +66,7 @@ async function startChrome() {
 }
 
 // One server on its own copy of the sample store, and one page in its own browser profile.
-async function open(t, {size = DESKTOP, password = '', store = JSON.parse(raw)} = {}) {
+async function open(t, {size = DESKTOP, password = '', store = JSON.parse(raw), firstRun = false} = {}) {
   const file = path.join(dir, `store-${++nextId}.json`)
   await writeFile(file, JSON.stringify(store))
   const driver = createFileDriver(file)
@@ -83,6 +83,8 @@ async function open(t, {size = DESKTOP, password = '', store = JSON.parse(raw)} 
   const cdp = (method, params) => send(method, params, sessionId)
   const [width, height] = size
   await cdp('Page.enable')
+  const onLoad = source => cdp('Page.addScriptToEvaluateOnNewDocument', {source})
+  if (!firstRun) await onLoad("localStorage.setItem('daily-matrix-demo-seen', '1')")
   await cdp('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: size === PHONE})
   t.after(async () => {
     await send('Target.disposeBrowserContext', {browserContextId}).catch(() => {})
@@ -91,7 +93,7 @@ async function open(t, {size = DESKTOP, password = '', store = JSON.parse(raw)} 
   })
 
   const page = {
-    state, cdp,
+    state, cdp, onLoad,
     saved: async () => JSON.parse(await readFile(file, 'utf8')),
     async eval(fn, ...args) {
       const {result, exceptionDetails} = await cdp('Runtime.evaluate', {
@@ -256,22 +258,22 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
       assert.deepEqual(goals.individual.y1, [{text: 'Read 24 books', role: '', priority: 'Priority 1'}], 'tags survive an edit')
       assert.equal(achieved[0].area, 'individual')
       await expand('accomplished')
-      await page.click('.btn-link', 'Restore Learn chess')
+      await page.click('.btn-link', 'Reopen Learn chess')
       await page.has('[data-fold="goal-individual"]', 'Learn chess')
 
-      await page.click('.btn-link', 'Edit habits')
+      await page.click('[data-edit]', 'Edit habits')
       await page.fill('#habits-body textarea', 'reading\nEvening walk')
       await page.click('#habits-body .btn', 'Save')
       await page.has('.hn', 'Evening walk')
       await page.click('.cell.today:not(.on)')
       await page.has('.streak', '1 day')
 
-      await page.click('.btn-link', 'Edit priorities')
+      await page.click('[data-edit]', 'Edit priorities')
       await page.fill('#priorities-body textarea', 'Priority 2\nPriority 1')
       await page.click('#priorities-body .btn', 'Save')
       await page.has('.prio li:first-child', 'Priority 2')
 
-      await page.click('.btn-link', 'Edit roles')
+      await page.click('[data-edit]', 'Edit roles')
       await page.fill('#roles-body textarea', 'Role B\nCoach')
       await page.click('#roles-body .btn', 'Save')
       await page.click('.role .btn-link', 'Edit Coach')
@@ -281,7 +283,7 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
       await page.has('#q2', 'Plan practice')
       await page.has('.role:last-child .send', 'On matrix')
 
-      await page.click('.btn-link', 'Edit mission')
+      await page.click('[data-edit]', 'Edit mission')
       await page.fill('#mission-body textarea', 'New mission')
       await page.click('#mission-body .btn', 'Save')
       await page.reload()
@@ -317,7 +319,7 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     assert.equal(await page.eval(() => document.documentElement.scrollWidth), PHONE[0], 'no sideways scrolling')
 
     for (const key of FOLDS) await page.click(`[data-fold="${key}"] .fold-btn`)
-    await page.click('.btn-link', 'Edit mission')
+    await page.click('[data-edit]', 'Edit mission')
     await page.fill('#mission-body textarea', 'Half typed')
     await page.fill('#t-title', 'Meanwhile')
     await page.submit('#add')
@@ -326,12 +328,11 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     assert.equal(await page.eval(() => document.querySelector('[data-fold="mission"]').classList.contains('open')), true)
 
     await page.click('[data-fold="habits"] .fold-btn')
-    const scroll = await page.eval(() => {
-      document.querySelector('.hscroll').scrollLeft = 80
-      document.querySelector('.cell.today').click()
-      return document.querySelector('.hscroll').scrollLeft
-    })
-    assert.equal(scroll, 80, 'the habit grid stays where it was scrolled')
+    const cells = await page.eval(() => [...document.querySelectorAll('.habit:nth-child(2) .cell')].map(el => {
+      const {left, right} = el.getBoundingClientRect()
+      return left >= 0 && right <= innerWidth
+    }))
+    assert.deepEqual(cells, Array(7).fill(true), 'the whole week fits on a phone')
   })
 
   it('quarterly goals can be added, hit and restored into a deleted section', async t => {
@@ -348,7 +349,7 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     await page.click('.btn-link', 'Delete Health')
     await page.lacks('.qcard', 'Health')
     await page.click('[data-fold="accomplished"] .fold-btn')
-    await page.click('.btn-link', 'Restore Sleep eight hours')
+    await page.click('.btn-link', 'Reopen Sleep eight hours')
     await page.has('.qcard:nth-child(2)', 'Sleep eight hours')
     assert.equal(await page.text('.qcard:nth-child(2) h3'), 'Health')
     await page.click('.btn-link', 'Rename Health')
@@ -410,14 +411,152 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     assert.ok(!after.includes('vision-focus'))
   })
 
-  it('dark mode is remembered', async t => {
+  it('starts dark and remembers light', async t => {
     const page = await open(t)
     const theme = () => document.documentElement.dataset.theme
+    assert.equal(await page.eval(theme), 'dark')
+    await page.click('#app [data-theme-set="light"]')
     assert.equal(await page.eval(theme), 'light')
-    await page.click('#app [data-theme-set="dark"]')
-    assert.equal(await page.eval(theme), 'dark')
     await page.reload()
-    assert.equal(await page.eval(theme), 'dark')
-    assert.equal(await page.eval(() => getComputedStyle(document.body).backgroundColor), 'rgb(10, 13, 14)')
+    assert.equal(await page.eval(theme), 'light')
+    assert.equal(await page.eval(() => getComputedStyle(document.documentElement).backgroundColor), 'rgb(244, 247, 238)')
+  })
+
+  it('the habit grid is a Sunday to Saturday week you can step back through', async t => {
+    const page = await open(t)
+    const row = () => [...document.querySelectorAll('.habit:nth-child(2) .cell')].map(el => [el.getAttribute('aria-label').split(', ')[1], el.disabled])
+    const weekday = todayDenver().getDay()
+    const now = await page.eval(row)
+    assert.deepEqual(now.map(([, off]) => off), Array.from({length: 7}, (_, i) => i > weekday), 'days ahead are locked')
+    await page.click('.week-bar .round', 'Earlier week')
+    const last = await page.eval(row)
+    assert.ok(last.every(([, off]) => !off))
+    await page.click('.habit:nth-child(2) .cell:nth-of-type(7)')
+    await page.settle()
+    const saturday = inDays(-weekday - 1)
+    assert.equal((await page.saved()).habitlog[saturday].done.reading, true, 'yesterday can still be filled in on a Sunday')
+    await page.click('.week-bar .round', 'Later week')
+    assert.deepEqual(await page.eval(row), now)
+  })
+
+  it('tags cycle and unlinking works', async t => {
+    const page = await open(t)
+    await page.fill('#t-title', 'Tagged')
+    await page.submit('#add')
+    const chip = title => `[data-id="tagged"] [title="${title}"]`
+    for (const name of ['Priority 1', 'Priority 2', 'Priority 3', 'No priority', 'Priority 1']) {
+      await page.click(chip('Change priority'))
+      await page.has(chip('Change priority'), name)
+    }
+    await page.click(chip('Change life area'))
+    await page.has(chip('Change life area'), 'Physical')
+    await page.settle()
+    const task = (await page.saved()).tasks.find(x => x.id === 'tagged')
+    assert.deepEqual([task.project, task.area], ['Priority 1', 'physical'])
+    await page.click('[data-id="tagged"] .icon', 'Remove task')
+    await page.settle()
+    assert.ok(!(await page.saved()).tasks.some(x => x.id === 'tagged'))
+  })
+
+  it('a task becomes urgent as its date gets close', async t => {
+    const page = await open(t)
+    for (const [title, flip] of [['Report', false], ['Newsletter', true]]) {
+      await page.fill('#t-title', title)
+      await page.fill('#t-due', inDays(4))
+      await page.submit('#add')
+      await page.has('#q2', title)
+      if (flip) await page.click(`[data-id="${title.toLowerCase()}"] .icon`, 'Mark not important')
+    }
+    await page.has('#q4', 'Newsletter')
+    await page.settle()
+    await page.onLoad('{const real = Date, jump = 2 * 864e5; Date = class extends real { constructor(...a) { a.length ? super(...a) : super(real.now() + jump) } static now() { return real.now() + jump } }}')
+    await page.reload()
+    await page.has('#q1', 'Report')
+    await page.has('#q3', 'Newsletter')
+  })
+
+  it('the bottom bar opens and marks sections on a phone', async t => {
+    const page = await open(t, {size: PHONE})
+    for (const key of ['habits', 'goals', 'vision', 'top']) {
+      await page.click(`[data-go="${key}"]`)
+      await page.until(`${key} is current`, k => document.querySelector(`[data-go="${k}"]`).getAttribute('aria-current') === 'true', key)
+      if (key !== 'top') assert.ok(await page.eval(k => document.querySelector(`[data-fold="${k}"]`).classList.contains('open'), key))
+    }
+    const sizes = await page.eval(() => [...document.querySelectorAll('.dock button, #demo-btn')].map(el => el.getBoundingClientRect().height))
+    assert.ok(sizes.every(h => h >= 44))
+  })
+
+  for (const size of [DESKTOP, PHONE]) {
+    it(`the demo runs once, shows every step, and changes nothing at ${size[0]} px`, async t => {
+      const page = await open(t, {size, firstRun: true})
+      const before = JSON.stringify(await page.saved())
+      const press = key => page.cdp('Input.dispatchKeyEvent', {type: 'keyDown', key, code: key})
+      const slide = n => page.until(`slide ${n}`, i => document.querySelectorAll('.pips button')[i]?.getAttribute('aria-current') === 'true', n)
+      await page.has('.slides', 'Your day, on one page.')
+      assert.equal(await page.eval(() => document.querySelector('#app').inert), true)
+      const words = await page.eval(() => [...document.querySelectorAll('.slide>p')].map(p => p.textContent.split(/\s+/).length))
+      assert.ok(words.length === 4 && words.every(n => n <= 25), String(words))
+      await press('ArrowRight')
+      await slide(1)
+      await press('ArrowLeft')
+      await slide(0)
+      await page.eval(() => { const track = document.querySelector('.track'); track.scrollTo({left: track.clientWidth * 2, behavior: 'instant'}) })
+      await slide(2) // a swipe
+      await page.click('.pips button', 'Slide 4')
+      await slide(3)
+      await page.has('.slides .skip', 'Skip, let me in')
+      await page.click('.slides .next', 'Show me around')
+
+      for (let i = 1; i <= 10; i++) {
+        await page.has('.tip .count', `${i} of 10`)
+        await page.until(`step ${i} is lit and its card is on screen`, () => {
+          const tip = document.querySelector('.tip').getBoundingClientRect()
+          const ring = document.querySelector('.ring').getBoundingClientRect()
+          return tip.top >= 0 && tip.left >= 0 && tip.right <= innerWidth && tip.bottom <= innerHeight
+            && ring.height > 30 && ring.top < innerHeight - 60 && ring.bottom > 60
+        })
+        assert.ok(await page.eval(() => document.querySelector('.tip').contains(document.activeElement)), 'focus stays in the card')
+        assert.ok(await page.eval(() => [...document.querySelectorAll('.tip button')].every(b => b.getBoundingClientRect().height >= 44)))
+        if (i === 3) {
+          await press('ArrowLeft')
+          await page.has('.tip .count', '2 of 10')
+          await press('ArrowRight')
+          await page.has('.tip .count', '3 of 10')
+        }
+        await page.click('.tip .next')
+      }
+      await page.has('.tour.done', "You're in. Capture one thing.")
+      await page.click('.tour.done .next', 'Write an idea')
+      assert.equal(await page.eval(() => document.activeElement.id), 'idea-text')
+      assert.equal(await page.eval(() => document.querySelector('#app').inert), false)
+      assert.equal(JSON.stringify(await page.saved()), before, 'the demo never saves')
+
+      await page.reload()
+      assert.equal(await page.eval(() => !!document.querySelector('.slides, .tour')), false, 'it does not come back')
+      await page.click('#demo-btn')
+      await page.has('.slides', 'Your day, on one page.')
+      await press('Escape')
+      await page.until('closed', () => !document.querySelector('.slides'))
+      assert.equal(await page.eval(() => document.activeElement.id), 'demo-btn')
+    })
+  }
+
+  it('no slide is cut off in a short window', async t => {
+    for (const size of [[1280, 600], [667, 375], [360, 640]]) {
+      const page = await open(t, {size, firstRun: true})
+      await page.has('.slides', 'Your day, on one page.')
+      const cut = await page.eval(() => [...document.querySelectorAll('.slide')].map(s => s.scrollHeight - s.clientHeight))
+      assert.deepEqual(cut, [0, 0, 0, 0], size.join(' x '))
+    }
+  })
+
+  it('the demo explains an empty board without filling it', async t => {
+    const page = await open(t, {store: {...JSON.parse(raw), tasks: [], completedTasks: [], habits: [], habitlog: {}}})
+    await page.click('#demo-btn')
+    for (let i = 0; i < 4; i++) await page.click('.slides .next')
+    for (let i = 0; i < 4; i++) await page.click('.tip .next')
+    await page.has('.tip', 'Your tasks will appear in these four groups')
+    await page.click('.tip .skip')
+    assert.equal(await page.eval(() => document.querySelectorAll('.task').length), 0)
   })
 })
