@@ -159,7 +159,7 @@ function queueSave(immediate = false) {
   setStatus('Saving…')
   clearTimeout(saveTimer)
   return new Promise(resolve => {
-    waiters.push(resolve)
+    waiters.push({revision, resolve})
     if (immediate) runSave()
     else saveTimer = setTimeout(runSave, 350)
   })
@@ -171,7 +171,12 @@ async function runSave() {
   clearTimeout(saveTimer)
   let outcome = 'ok'
   let retries = 0
+  let latest = revision
   for (let spin = 0; dirty && spin < 6; spin++) {
+    if (revision !== latest) { // someone is still editing; the limit is for merges that never settle
+      latest = revision
+      spin = 0
+    }
     outcome = await attemptSave()
     if (outcome === 'stop' || outcome === 'reloaded') break
     if (outcome === 'retry') {
@@ -180,9 +185,14 @@ async function runSave() {
     }
   }
   saving = false
-  const settled = waiters
-  waiters = []
-  for (const resolve of settled) resolve(outcome === 'ok' && !dirty)
+  settle(Infinity, outcome === 'ok' && !dirty)
+}
+
+// Answer everyone whose edit was part of this revision or an earlier one.
+function settle(upTo, saved) {
+  const ready = waiters.filter(w => w.revision <= upTo)
+  waiters = waiters.filter(w => w.revision > upTo)
+  for (const {resolve} of ready) resolve(saved)
 }
 
 async function attemptSave() {
@@ -210,6 +220,7 @@ async function attemptSave() {
     setStatus(body.error || OFFLINE)
     return res.status >= 500 ? 'retry' : 'stop'
   }
+  settle(sentRevision, true) // these edits are safe, even if newer ones are still on their way
   if (revision !== sentRevision) {
     return combine(sent, body, 'Could not combine the latest edits. Reloaded the saved version.')
   }

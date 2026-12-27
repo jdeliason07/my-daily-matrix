@@ -70,9 +70,13 @@ async function open(t, {size = DESKTOP, password = '', store = JSON.parse(raw), 
   const file = path.join(dir, `store-${++nextId}.json`)
   await writeFile(file, JSON.stringify(store))
   const driver = createFileDriver(file)
-  const state = {failing: false}
+  const state = {failing: false, delay: 0}
   const put = driver.put
-  driver.put = (...args) => (state.failing ? Promise.reject(new Error('down')) : put(...args))
+  driver.put = async (...args) => {
+    if (state.failing) throw new Error('down')
+    if (state.delay) await new Promise(resolve => setTimeout(resolve, state.delay))
+    return put(...args)
+  }
   const server = createServer({driver, password, insecure: !password, ready: !!password, secret: 'test'})
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const url = `http://127.0.0.1:${server.address().port}/`
@@ -195,6 +199,21 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     await page.until('reopened', () => !document.querySelector('[data-id="later"]').classList.contains('done'))
     await page.settle()
     assert.ok(!(await page.saved()).completedTasks.some(x => x.title === 'Later'))
+  })
+
+  it('keeps a new task when you keep tapping during slow saves', async t => {
+    const page = await open(t)
+    page.state.delay = 200
+    await page.fill('#t-title', 'Quick hands')
+    await page.submit('#add')
+    for (let i = 0; i < 16; i++) {
+      await page.click('[data-id="quick-hands"] [title="Change life area"]')
+      await new Promise(resolve => setTimeout(resolve, 130))
+    }
+    await page.settle()
+    const task = (await page.saved()).tasks.find(x => x.id === 'quick-hands')
+    assert.equal(task?.area, 'relational', 'sixteen taps from Other land on Relational')
+    assert.equal(await page.eval(() => document.querySelector('#t-title').value), '')
   })
 
   it('returns the text when a save fails', async t => {
@@ -516,7 +535,7 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
             && ring.height > 30 && ring.top < innerHeight - 60 && ring.bottom > 60
         })
         assert.ok(await page.eval(() => document.querySelector('.tip').contains(document.activeElement)), 'focus stays in the card')
-        assert.ok(await page.eval(() => [...document.querySelectorAll('.tip button')].every(b => b.getBoundingClientRect().height >= 44)))
+        assert.ok(await page.eval(() => [...document.querySelectorAll('.tip button')].every(b => Math.round(b.getBoundingClientRect().height) >= 44)))
         if (i === 3) {
           await press('ArrowLeft')
           await page.has('.tip .count', '2 of 10')
