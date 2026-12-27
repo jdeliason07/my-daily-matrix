@@ -432,6 +432,9 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
       const task = async () => (await page.saved()).tasks.find(x => x.id === id)
       assert.deepEqual([(await task()).important, (await task()).reason], [false, 'Marked not important by you'])
       assert.equal(await page.eval(() => document.querySelector('#sheet').hidden), true, 'letting go is not a tap')
+      const was = JSON.parse(raw).tasks.find(x => x.id === id).due
+      assert.equal((await task()).due, was, 'an urgent date stays as it was')
+      assert.equal(await page.eval(() => document.querySelector('#undo span').textContent), 'Moved to Delegate')
       await page.click('#undo .btn', 'Undo')
       await page.until('back in Do now', i => !!document.querySelector(`#q1 [data-id="${i}"]`), id)
 

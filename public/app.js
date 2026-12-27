@@ -379,6 +379,7 @@ function openRoom(key, from = stones[key]) {
   roomNav.hidden = false
   drawRoomNav()
   $('home').inert = true
+  $('undo').hidden = true
   buzz(10)
   const [x, y] = from?.offsetWidth ? middle(from) : [innerWidth / 2, innerHeight]
   const reach = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))
@@ -673,10 +674,10 @@ function setTaskDone(task, done) {
 
 function taskRow(task, day, i) {
   const {id} = task
-  const due = dueLabel(task.due, day)
+  const due = task.done ? '' : dueLabel(task.due, day)
   const row = h('li', {class: `task${task.done ? ' done' : ''}`, 'data-id': id, 'data-flip': `task:${id}`, style: `--i:${Math.min(i, 9)}`},
     h('input', {type: 'checkbox', checked: !!task.done, 'aria-label': `Done: ${task.title}`, 'data-k': `${id}:done`, onchange: event => finish(id, event.target.checked, middle(event.target))}),
-    button('tt', [h('span', {}, task.title), due && h('em', {class: `due${!task.done && urgent(task, day) ? ' hot' : ''}`}, due)], event => openTask(id, event.currentTarget.closest('.task')),
+    button('tt', [h('span', {}, task.title), due && h('em', {class: `due${urgent(task, day) ? ' hot' : ''}`}, due)], event => openTask(id, event.currentTarget.closest('.task')),
       {'aria-label': `Open ${task.title}${due ? `, ${due}` : ''}`, 'data-k': `${id}:open`}))
   row.addEventListener('pointerdown', event => grab(event, id, row))
   return row
@@ -808,14 +809,15 @@ function dropIn(id, q) {
   const {due, important, reason} = task
   const soon = q === 1 || q === 3
   const matters = q <= 2
+  const dated = soon && !urgent(task, day) // it had no pressing date, so it gets today's
   change(() => {
     const target = byId(store.tasks, id)
     if ((target.important !== false) !== matters) Object.assign(target, {important: matters, reason: `Marked ${matters ? '' : 'not '}important by you`})
-    if (soon && !urgent(target, day)) target.due = todayISO()
+    if (dated) target.due = todayISO()
   })
   sparks.burst(middle(document.querySelector(`.q[data-q="${q}"]`)), {count: 10, power: 240})
   if (!soon && urgent(byId(store.tasks, id), day)) return openTask(id, null, `It’s urgent because of its date (${dueLabel(due, day)}). When should it be due?`)
-  offerUndo(`Moved to ${GROUPS[q]}${soon && due !== todayISO() ? ', due today' : ''}`, () => change(() => Object.assign(byId(store.tasks, id) ?? {}, {due, important, reason})))
+  offerUndo(`Moved to ${GROUPS[q]}${dated ? ', due today' : ''}`, () => change(() => Object.assign(byId(store.tasks, id) ?? {}, {due, important, reason})))
 }
 
 /* ---- one task, opened up ---- */
@@ -958,7 +960,7 @@ function offerUndo(text, back) {
     back()
   }))
   bar.hidden = false
-  move(bar, [{translate: '-50% 160%', scale: '.7'}, {translate: '-50% 0', scale: '1'}])
+  move(bar, [{translate: '0 -180%', scale: '.7'}, {translate: '0 0', scale: '1'}])
   undoTimer = setTimeout(close, 6500)
 }
 

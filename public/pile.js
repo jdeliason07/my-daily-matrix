@@ -15,7 +15,8 @@ export function createPile(host, {sunSize, hops = true}) {
   let owed = 0
   let quiet = 0
   let held = null
-  let visible = true
+  let visible = true // on screen; if not, nobody hops, but whatever is in the air still lands
+  let still = false
 
   // Place with `translate`, so a press or a bounce can scale the stone about its own middle.
   function put(b) {
@@ -109,11 +110,11 @@ export function createPile(host, {sunSize, hops = true}) {
     for (; owed >= STEP; owed -= STEP) fastest = step(STEP)
     for (const b of bodies) put(b)
     quiet = fastest < 26 && !held ? quiet + 1 : 0
-    raf = quiet > 40 || !visible ? 0 : requestAnimationFrame(frame)
+    raf = quiet > 40 || still ? 0 : requestAnimationFrame(frame)
   }
   function wake() {
     quiet = 0
-    if (raf || calm.matches || !visible) return
+    if (raf || calm.matches || still) return
     last = performance.now()
     owed = 0
     raf = requestAnimationFrame(frame)
@@ -162,7 +163,7 @@ export function createPile(host, {sunSize, hops = true}) {
 
   function hop() {
     const free = bodies.filter(b => b !== held?.body)
-    if (visible && !document.hidden && free.length && !raf) {
+    if (visible && !still && !document.hidden && free.length && !raf) {
       const b = free[Math.floor(Math.random() * free.length)]
       b.vy = -330 - Math.random() * 190
       b.vx = (Math.random() - 0.5) * 190
@@ -222,7 +223,7 @@ export function createPile(host, {sunSize, hops = true}) {
       wake()
     },
     rest(value) {
-      visible = !value
+      still = value
       wake()
     },
   }

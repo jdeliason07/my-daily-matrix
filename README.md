@@ -60,7 +60,24 @@ If a setting is missing, the page lists what is still needed.
 
 ## The look and the demo
 
-The styles are in `public/app.css`: one set of color variables for dark (the default) and one for light. The first visit on each device plays a short demo, four slides and then a spotlight tour, from `public/tour.js`. The **?** button replays it. The demo only looks at the page; it never changes your data, and the note that you've seen it stays in that browser.
+Everything fits on one screen and rests folded small until you touch it.
+
+- **The four groups** share one shape. On a phone one is open and the rest wait as slivers, with a dot for each task. Tap a group to open it, tap a task to change it, or hold a task and carry it to another group. Moving up or down changes importance. A real deadline is never moved without asking.
+- **The stones** at the bottom are doors to everything else: ideas, habits, priorities, roles, goals, mission, wins, vision and bucket list. They can be thrown.
+- **The sun** starts a planning session. Finishing something sends light into it.
+- **The add box** takes a task, an idea or a someday, and outlines the group a task will land in. **The die** picks something to start on. Finishing, moving or removing a task can be undone for a few seconds.
+
+| File | What it does |
+|---|---|
+| `public/app.css` | All styles. Dark is the valley before dawn, light is the same valley at midday; each room sets its own colors |
+| `public/alive.js` | Springs, stretching letters, flying leaves and light |
+| `public/pile.js` | The physics of the stones and of the marbles in the wins jar |
+| `public/scene.js` | The moving landscapes. The sky draws less on a device that can't keep up, and rests when something covers it |
+| `public/glyphs.js` | The drawings |
+
+If a device asks for reduced motion, nothing moves and everything still works.
+
+The first visit on each device plays a short demo, four slides and then a spotlight tour, from `public/tour.js`. The **?** button replays it. The demo only looks at the page; it never changes your data, and the note that you've seen it stays in that browser.
 
 ## Planning sessions
 

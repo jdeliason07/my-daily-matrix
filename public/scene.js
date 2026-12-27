@@ -127,6 +127,11 @@ export function createSky(canvas) {
   let raf = 0
   let still = false
   let k = 1
+  let pace = 30 // milliseconds between pictures: thirty a second is plenty for a sky, and kinder to a battery
+  let detail = 1
+  let born = false
+  let tick = 0
+  let gap = 16
   function draw() {
     if (!gl) return
     const {width, height} = canvas
@@ -141,7 +146,7 @@ export function createSky(canvas) {
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
   function size() {
-    k = Math.min(devicePixelRatio || 1, 2) * (innerWidth * innerHeight > 1.2e6 ? 0.6 : 0.75)
+    k = Math.min(devicePixelRatio || 1, 2) * (innerWidth * innerHeight > 1.2e6 ? 0.6 : 0.75) * detail
     canvas.width = Math.max(1, Math.round(innerWidth * k))
     canvas.height = Math.max(1, Math.round(innerHeight * k))
     gl?.viewport(0, 0, canvas.width, canvas.height)
@@ -149,7 +154,15 @@ export function createSky(canvas) {
   }
   function frame(now) {
     raf = requestAnimationFrame(frame)
-    if (now - last < 30) return // thirty pictures a second is plenty for a sky, and kinder to a battery
+    gap += (Math.min(400, now - tick) - gap) * 0.06
+    tick = now
+    if (gap > 44 && detail > 0.3) { // too much for this device: a simpler sky, so everything else stays quick
+      detail *= 0.6
+      pace *= 1.7
+      gap = 16
+      size()
+    }
+    if (now - last < pace) return
     const dt = Math.min(0.08, (now - last) / 1000 || 0)
     last = now
     time += dt
@@ -180,6 +193,8 @@ export function createSky(canvas) {
   run()
   return {
     set(values) {
+      if (!born) state.day = (values.day ?? 0) * 0.6 // the day is already breaking when the page appears
+      born = true
       Object.assign(aim, values)
       if (calm.matches || still) run()
     },
