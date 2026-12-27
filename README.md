@@ -70,16 +70,17 @@ The styles are in `public/app.css`: one set of color variables for dark (the def
 
 About 41 to 49 minutes, with a journal and pen: thirty seconds of movement, a look back at last week, four memories (gratitude, coincidence, earned success, love), listing your roles, then one action for each of the three to five you underline. It ends with a short briefing and five minutes of rest.
 
-- The words and timings live only in `lib/planning-cues.mjs`. `lib/session.js` plays them, `lib/week.js` holds the rules, `public/weekly.js` the screens, and `public/sound.js` the music, bell and voice.
+- The words and timings live only in `lib/planning-cues.mjs`. `lib/session.js` plays them, `lib/week.js` holds the rules, `public/weekly.js` the screens, and `public/sound.js` the music, bell and narrator. `lib/narration.js` lists what the narrator can say.
 - **What you write on paper stays on paper.** The app asks only for the underlined roles and the actions you want on your board.
 - **Save week** makes one change: any new roles, one important task per role, and the week itself. A planned day is not a due date, so it never makes a task urgent. Linking a task you already have changes nothing about it unless you tick it.
 - Weeks are kept in `store.json` under `weeklyPlans`, keyed by their Sunday, with the wording you chose. If the same week was saved on two devices, the app asks which to keep.
-- The voice is one that runs on your device. Online voices are never used, because they would send your plan to another company.
+- **The narrator is recorded.** Every line of the script is an MP3 in `public/voice/`, listed in `lines.json` with where each sentence starts and ends. Change a line and a test asks for a new recording. Your own words are never recorded or sent anywhere: common role names are spoken, any other role is called by its place on your list, and last week's actions and the briefing are shown for you to read.
+- The narrator was designed from a written description with [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign) (Apache 2.0). It is nobody's real voice. The three meditation tracks were composed for this app, tuned to A = 432 Hz. Pick one under **Sound**.
 - Until you save, the session lives in that browser tab. Refreshing offers to resume at the same second. Closing the tab or signing out clears it.
 
 ### A month, quarter or year
 
-The order follows Casey Baugh's Sunday Planning worksheet: who am I, priming (gratitude, prayer, three goals already done), what lights me up, biggest opportunities, roles and goals, then an honest look back. The guided part makes its own music.
+The order follows Casey Baugh's Sunday Planning worksheet: who am I, priming (gratitude, prayer, three goals already done), what lights me up, biggest opportunities, roles and goals, then an honest look back. The guided part uses the same narrator and meditation music, and your own words stay on screen.
 
 Nothing is saved until **Make it real**. Then the session is kept in `store.json` under `plans`, and the items you leave checked go to the matrix (month), the quarterly goals (quarter) or the yearly goals (year). Until then answers stay in that browser tab.
 

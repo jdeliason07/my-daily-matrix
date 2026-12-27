@@ -5,7 +5,8 @@ import {isoDay, parseDay, sameText} from '/logic.js'
 import {jsonEq} from '/merge.js'
 import {closing, opening, rolePractice} from '/planning-cues.mjs'
 import {createSession} from '/session.js'
-import {createSound, localVoices, onlineVoicesOnly, pickVoice, rankedVoices, voice, voicesReady} from '/sound.js'
+import {SAMPLE, narrated} from '/narration.js'
+import {BEDS, createSound} from '/sound.js'
 import {
   HORIZONS, MAX_ROLES, briefing, checkRoles, checkWeek, dueThatWeek, planningWeek, replacedItems, rowsFor, rowsFromRecord,
   savedActions, similarTask, weekDates, weekEnd, weekLabel, weekRecord,
@@ -13,10 +14,9 @@ import {
 
 const KEYS = {session: 'daily-matrix-week-draft', edit: 'daily-matrix-week-edit'}
 const PREFS = 'daily-matrix-sound'
-const SAMPLE = 'Rest your hands. Close your eyes. Take a slow breath in. Let it go.'
 const PAUSED = {
   away: 'You stepped away, so it paused right here.',
-  voice: 'The voice stopped working. Try it again, or read the words on screen instead.',
+  voice: 'The narrator could not load the next line. Try again, or read the words on screen instead.',
   sound: 'The music stopped working. Try it again, or go on without it.',
 }
 const TIMES = [['', 'Any time'], ['morning', 'Morning'], ['afternoon', 'Afternoon'], ['evening', 'Evening'],
@@ -31,7 +31,7 @@ const clock = ms => {
 
 export function createWeekly({h, button, today, getStore, saveWeek, host}) {
   const {stage, scene} = host
-  let prefs = {speak: true, uri: '', voice: 1, music: 0.8, timer: true}
+  let prefs = {speak: true, voice: 1, music: 0.8, bed: 'pads', timer: true}
   let draft = null
   let mode = 'session'
   let session = null
@@ -71,8 +71,8 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
   }
 
   /* ---- the player ---- */
-  const partCues = () => (draft.part === 'opening' ? opening(draft.previous, {reviewOpen: draft.reviewOpen})
-    : draft.part === 'roles' ? rolePractice(draft.roles.map(r => r.name)) : closing(draft.brief))
+  const partCues = () => narrated(draft.part === 'opening' ? opening(draft.previous, {reviewOpen: draft.reviewOpen})
+    : draft.part === 'roles' ? rolePractice(draft.roles.map(r => r.name)) : closing(draft.brief), {previous: draft.previous})
 
   // How far through all three parts, for the light and the line at the bottom.
   function progress(view) {
@@ -85,6 +85,7 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
     if (!alive || !draft) return
     if (view.cue.id !== shown) {
       shown = view.cue.id
+      if (speaks()) fetchAhead(view)
       if (view.cue.waitFor === 'roles') chooseRoles()
       else if (view.cue.waitFor === 'saved') review()
       else guide(view)
@@ -95,10 +96,15 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
     paint(view)
   }
 
+  // The rest of this step and all of the next, so the narrator never has to wait for the network.
+  function fetchAhead(view) {
+    const spoken = cue => [...cue?.before ?? [], ...(cue?.during ?? []).map(d => d.text)].map(line => cue.says?.[line] ?? line)
+    for (const line of [...spoken(view.cue), ...spoken(view.next)]) sound.narrator.ready(line)
+  }
+
   function begin(place = null) {
-    voice.cancel() // the sample may still be talking
+    hushSample() // it may still be talking
     sound.unlock()
-    voice.unlock()
     draft.open = true
     shown = ''
     begun = true
@@ -117,15 +123,11 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
 
   function setUp() {
     alive = true
-    sound = createSound({onLost: () => session?.pause('away')})
+    sound = createSound({onLost: () => session?.pause('away'), meditation: prefs.bed})
     sound.volume(prefs.music)
-    const speaker = {
-      // A little lighter and quicker while you are moving, low and unhurried after that.
-      speak: text => voice.speak(text, {uri: prefs.uri, volume: prefs.voice, ...(shown === 'energy' && {rate: 0.95, pitch: 1})}),
-      cancel: voice.cancel,
-    }
+    sound.narrator.volume(prefs.voice)
     session = createSession({
-      voice: () => (speaks() ? speaker : null),
+      voice: () => (speaks() ? sound.narrator : null),
       sound: {
         ...sound,
         bed: (name, options) => sound.bed(name, {...options, music: plays()}),
@@ -199,9 +201,9 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
 
     // Say what is ready and what is not. Going without something is always the person's choice.
     async function check() {
-      start.disabled = true
+      start.disabled = hear.disabled = true
       message.replaceChildren('Getting the sound ready…')
-      const [music] = await Promise.all([plays() ? sound.load() : true, speaks() && voicesReady()])
+      const [music, voice] = await Promise.all([plays() ? sound.load() : true, speaks() ? sound.narrator.load([SAMPLE]) : true])
       if (!message.isConnected) return
       const problems = []
       if (!music) {
@@ -211,11 +213,9 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
             check()
           }))))
       }
-      if (speaks() && !localVoices().length) {
-        problems.push(h('div', {class: 'problem'}, h('p', {}, onlineVoicesOnly()
-          ? 'This browser only has online voices, which would send your plan to another company, so they are off.'
-          : 'This device has no voice to read with.'), h('div', {class: 'row mid'},
-          button('pill', 'Look again', check), button('pill', 'Read it on screen', () => {
+      if (!voice) {
+        problems.push(h('div', {class: 'problem'}, h('p', {}, 'The narrator did not load.'), h('div', {class: 'row mid'},
+          button('pill', 'Try again', check), button('pill', 'Read it on screen', () => {
             off.voice = true
             check()
           }))))
@@ -223,7 +223,8 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
       const quiet = [!speaks() && 'The voice is off, so the words wait on screen for you to read.', !plays() && 'The music is off.'].filter(Boolean).join(' ')
       message.replaceChildren(...(problems.length ? problems : [quiet]))
       start.disabled = problems.length > 0
-      hear.hidden = !speaks() || !localVoices().length
+      hear.hidden = !speaks() || !voice
+      hear.disabled = false
       if (!start.disabled && !root().querySelector('.ask') && !root().contains(document.activeElement)) start.focus({preventScroll: true})
     }
     checkSound = check
@@ -238,10 +239,24 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
     } catch { return 'the start' }
   }
 
-  function sample() {
-    voice.cancel()
+  // A few sentences over the meditation music, just as the session sounds.
+  let sampling = 0
+  async function sample() {
+    const mine = ++sampling
+    sound.unlock()
+    if (plays() && !begun) sound.bed('focus')
     sound.duck(true)
-    voice.speak(SAMPLE, {uri: prefs.uri, volume: prefs.voice}).then(() => sound.duck(false))
+    for (let i = 0; i < 4 && mine === sampling; i++) {
+      if (!(await sound.narrator.speak(SAMPLE, i))) break
+      if (mine === sampling) await new Promise(resolve => setTimeout(resolve, 900))
+    }
+    if (mine !== sampling) return
+    sound.duck(false)
+    if (!begun && !root()?.querySelector('.settings')) sound.bed(null, {fade: 2})
+  }
+  function hushSample() {
+    sampling++
+    sound.narrator.cancel()
   }
 
   /* ---- sound settings ---- */
@@ -249,8 +264,13 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
     const from = document.activeElement
     const was = session.view().playing
     if (was) session.pause()
-    const audible = begun && shown !== 'energy' // let the tone play here, so its volume can be judged
-    if (audible) sound.resume()
+    // Let the meditation music play here, so its sound and volume can be judged.
+    const audible = !begun || shown !== 'energy'
+    if (audible && begun) sound.resume()
+    if (!begun && plays()) {
+      sound.unlock()
+      sound.bed('focus')
+    }
     const slider = (label, key, apply) => {
       const input = h('input', {type: 'range', min: '0', max: '1', step: '0.05', 'aria-label': label})
       input.value = String(prefs[key])
@@ -265,29 +285,31 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
       prefs[key] = event.target.checked
       savePrefs()
     }}))
-    const chosen = pickVoice(prefs.uri)
-    const voices = h('select', {'aria-label': 'Voice', onchange: () => {
-      prefs.uri = voices.value
+    const beds = h('select', {'aria-label': 'Meditation music', onchange: () => {
+      prefs.bed = beds.value
       savePrefs()
-      sample()
-    }}, rankedVoices().slice(0, 60).map(v => h('option', {value: v.voiceURI, selected: v === chosen}, v.name.replace(/\s*\(English.*\)$/, ''))))
+      sound.meditation(prefs.bed)
+    }}, Object.entries(BEDS).map(([key, {name}]) => h('option', {value: key, selected: key === prefs.bed}, name)))
     const done = () => {
-      voice.cancel()
+      hushSample()
       ask.remove()
       from?.focus?.({preventScroll: true})
       off = {}
       if (was) resume()
       else if (begun) sound.pause()
-      else if (root().querySelector('.launch')) checkSound()
+      else {
+        sound.bed(null)
+        checkSound()
+      }
     }
     const ask = h('div', {class: 'ask', role: 'dialog', 'aria-label': 'Sound'}, h('div', {class: 'panel settings'},
       h('h2', {}, 'Sound'),
       tick('Read the session aloud', 'speak'),
-      localVoices().length > 0 && h('div', {class: 'set'}, voices, button('pill', 'Hear it', sample)),
-      slider('Voice volume', 'voice'),
+      slider('Voice volume', 'voice', () => sound.narrator.volume(prefs.voice)),
+      h('label', {class: 'set'}, h('span', {}, 'Meditation'), beds),
       slider('Music volume', 'music', () => sound.volume(prefs.music)),
       tick('Show the time left', 'timer'),
-      h('p', {class: 'hint'}, 'Voices run on this device. For a deeper one, add an Enhanced or Premium English voice in your device’s speech settings.'),
+      button('pill', 'Hear them together', sample),
       button('btn', 'Done', done)))
     root().append(ask)
     ask.querySelector('input').focus()
@@ -349,7 +371,6 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
 
   async function resume() {
     sound.unlock()
-    voice.unlock()
     if (plays() && !(await sound.load())) return session.pause('sound')
     if (!alive) return
     session.play()

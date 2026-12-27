@@ -1,4 +1,4 @@
-// The weekly session in a real browser: real pages, real music files, pretend speech.
+// The weekly session in a real browser: real pages, real music files, an instant narrator.
 import assert from 'node:assert/strict'
 import {writeFile} from 'node:fs/promises'
 import {describe, it} from 'node:test'
@@ -12,34 +12,53 @@ const ACTIONS = {Brother: 'Call Sam for twenty minutes', 'Role A': 'Finish the f
 const fixture = () => JSON.parse(raw)
 const record = (actions, savedAt = '2026-12-01T00:00:00.000Z') => ({savedAt, items: actions.map((action, i) => ({roleId: ['role-a', 'role-b', 'role-c'][i], role: `Role ${'ABC'[i]}`, taskId: `t${i}`, action}))})
 
-// Two on-device voices and one online voice. `said` keeps every line, so tests can check order and overlap.
+// The narrator's real list of lines, with each sentence cut to an instant. `said` keeps every sentence heard.
 const speech = `(() => {
-  const make = (name, localService = true) => ({name, localService, lang: 'en-US', voiceURI: name})
-  const voices = [make('Google US English', false), make('Samantha'), make('Evan (Enhanced)')]
-  let now = null, timer
   window.said = []
   window.overlap = false
-  const s = {speaking: false, pending: false, held: false, pause() { s.held = true }, resume() { s.held = false }, getVoices: () => window.noVoices ? voices.slice(0, 1) : voices, addEventListener() {},
-    cancel() { clearTimeout(timer); const u = now; now = null; s.speaking = false; u?.onerror?.({error: 'canceled'}) },
-    speak(u) {
-      if (!u.text.trim()) return // the silent one that unlocks speech on iPhones
-      if (now) window.overlap = true
-      if (s.held) return // paused, as real speech would be
-      if (window.broken) return void setTimeout(() => u.onerror?.({error: 'synthesis-failed'}), 5)
-      now = u; s.speaking = true
-      said.push({text: u.text, voice: u.voice?.name})
-      setTimeout(() => u.onstart?.(), 1)
-      timer = setTimeout(() => { now = null; s.speaking = false; u.onend?.() }, window.slowVoice ? 9000 : 25)
-    }}
-  Object.defineProperty(window, 'speechSynthesis', {value: s})
-  window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
+  const split = text => text.replace(/([.!?]["”’)]?)\\s+(?=["“‘(]?[A-Z0-9])/g, '$1\\n').split('\\n')
+  const each = 0.03, texts = []
+  let talking = 0
+  const real = fetch
+  window.fetch = async (url, ...rest) => {
+    const path = String(url)
+    if (window.noVoice && path.includes('/voice/')) return new Response('', {status: 404})
+    if (path.endsWith('/voice/lines.json')) {
+      const lines = await (await real(url, ...rest)).json()
+      return new Response(JSON.stringify(Object.fromEntries(Object.keys(lines).map((line, i) => {
+        texts[i] = split(line)
+        return [line, {file: i + '.mp3', cuts: texts[i].map((_, k) => [k * each, (k + 1) * each])}]
+      }))))
+    }
+    if (path.includes('/voice/')) return new Response(new TextEncoder().encode('line ' + path.match(/(\\d+)\\.mp3/)[1]))
+    return real(url, ...rest)
+  }
+  const decode = BaseAudioContext.prototype.decodeAudioData
+  BaseAudioContext.prototype.decodeAudioData = async function (data) {
+    const text = data.byteLength < 20 ? new TextDecoder().decode(data) : ''
+    if (!text.startsWith('line ')) return decode.call(this, data)
+    const buffer = this.createBuffer(1, Math.ceil(this.sampleRate * each * 20), this.sampleRate)
+    buffer.line = texts[Number(text.slice(5))]
+    return buffer
+  }
+  const {start, stop} = AudioBufferSourceNode.prototype
+  AudioBufferSourceNode.prototype.start = function (when, from, seconds) {
+    if (!this.buffer.line) return start.call(this, when, from)
+    said.push(this.buffer.line[Math.round(from / each)])
+    if (++talking > 1) window.overlap = true
+    let over = false
+    this.quiet = () => { if (!over) talking--; over = true }
+    this.addEventListener('ended', this.quiet)
+    return start.call(this, when, from, window.slowVoice ? 0.5 : seconds)
+  }
+  AudioBufferSourceNode.prototype.stop = function (...a) { this.quiet?.(); return stop.apply(this, a) }
 })()`
 // What the music really does: which tracks start and stop, and the state of the audio clock.
 const tape = `(() => {
   window.tape = []
   const {start, stop} = AudioBufferSourceNode.prototype
-  AudioBufferSourceNode.prototype.start = function (...a) { tape.push({on: this.loop ? 'focus' : 'energy', from: a[1] ?? 0, seconds: this.buffer.duration, at: performance.now(), state: this.context.state}); return start.apply(this, a) }
-  AudioBufferSourceNode.prototype.stop = function (...a) { tape.push({off: this.loop ? 'focus' : 'energy', at: performance.now()}); return stop.apply(this, a) }
+  AudioBufferSourceNode.prototype.start = function (...a) { if (!this.buffer.line) tape.push({on: this.loop ? 'focus' : 'energy', from: a[1] ?? 0, seconds: this.buffer.duration, at: performance.now(), state: this.context.state}); return start.apply(this, a) }
+  AudioBufferSourceNode.prototype.stop = function (...a) { if (!this.buffer.line) tape.push({off: this.loop ? 'focus' : 'energy', at: performance.now()}); return stop.apply(this, a) }
   const osc = OscillatorNode.prototype.start
   OscillatorNode.prototype.start = function (...a) { if (this.frequency.value === 392) tape.push({bell: 1, at: performance.now()}); return osc.apply(this, a) }
 })()`
@@ -121,9 +140,9 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
       assert.match(look.text, /About 41–49 minutes, plus setup and entry/)
       assert.ok(look.pressed.includes(weekLabel(WEEK)))
       assert.equal(look.ink, theme === 'light' ? 'rgb(20, 38, 26)' : 'rgb(255, 255, 255)')
+      assert.equal(await page.eval(() => tape.length + said.length), 0, 'silent until you ask')
       await page.click('.launch .pill', 'Hear the voice')
-      assert.deepEqual(await page.eval(() => said.at(-1).voice), 'Evan (Enhanced)', 'the deepest voice on this device, never the online one')
-      assert.equal(await page.eval(() => tape.length), 0, 'no music before Start')
+      await page.until('the narrator over the meditation music', () => said.includes('Rest your hands.') && tape.some(x => x.on === 'focus'))
     })
   }
 
@@ -137,7 +156,7 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
     const [first] = await page.eval(() => tape)
     assert.deepEqual([first.on, first.from, first.state], ['energy', 0, 'running'])
     assert.ok(Math.abs(first.seconds - 30) < 0.1, `${first.seconds} s of music`)
-    assert.equal(await page.eval(() => said.filter(x => /journal|eyes/.test(x.text)).length), 0)
+    assert.equal(await page.eval(() => said.filter(x => /journal|eyes/.test(x)).length), 0)
     await page.click('.player .pill', 'Skip to Get a journal and pen')
     await page.until('energy stopped', () => tape.some(x => x.off === 'energy'))
     await page.has('.say', 'Tap “I’m ready”')
@@ -147,7 +166,7 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
     assert.equal(await page.eval(() => document.querySelector('.left').textContent), '')
     await page.click('.act-row .btn', 'I’m ready')
     await page.until('focus tone', () => window.tape.at(-1).on === 'focus')
-    await page.until('first run words', () => said.some(x => x.text.startsWith('Bring to mind what mattered most to you last week')))
+    await page.until('first run words', () => said.some(x => x.startsWith('Bring to mind what mattered most to you last week')))
 
     await chooseRoles(page, ['Brother', 'Role A'])
     await page.click('.sheet .btn', 'Continue')
@@ -164,7 +183,7 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
     await page.click('.picked button', 'Move Role B down')
     await page.click('.sheet .btn', 'Continue')
     await phase(page, 'Brother · 1 of 3')
-    await page.until('role spoken', () => said.some(x => x.text === 'Brother.'))
+    await page.until('role spoken', () => said.some(x => x === 'Brother.'))
     await skipTo(page, 'Role A · 2 of 3')
     await skipTo(page, 'Role B · 3 of 3')
     await skipTo(page, 'Give each action a place this week')
@@ -180,7 +199,7 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
     page.state.delay = 1500
     await page.eval(() => { const b = [...document.querySelectorAll('.review .btn')].at(-1); b.click(); b.click(); b.click() })
     await page.until('saving', () => [...document.querySelectorAll('.review .btn')].at(-1).textContent === 'Saving…')
-    assert.equal(await page.eval(() => said.some(x => x.text.startsWith('Your week is saved'))), false, 'says nothing until the save is confirmed')
+    assert.equal(await page.eval(() => said.some(x => x.startsWith('Your week is saved'))), false, 'says nothing until the save is confirmed')
     await phase(page, 'Your week')
     page.state.delay = 0
     const store = await page.saved()
@@ -192,7 +211,9 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
     assert.deepEqual([items[1].time, items[1].ambition, items[1].horizon], ['16:00', 'Qualify for the program', 'year'])
     assert.doesNotMatch(JSON.stringify(store), /elapsed|"phase"|Close your eyes|focus-loop/, 'no timers or script in the board data')
 
-    await page.until('briefing', () => said.some(x => x.text === 'Call Sam for twenty minutes'))
+    await page.until('briefing', () => said.some(x => x === 'Your week is saved.'))
+    await page.has('.say', 'Brother. Call Sam for twenty minutes')
+    assert.ok(!(await page.eval(() => said.join(' '))).includes('Sam'), 'your own words are shown, never spoken')
     await skipTo(page, 'Five minutes to breathe')
     await skipTo(page, 'Your week is ready')
     await page.until('tone gone before the last bell', () => tape.at(-1).bell && tape.at(-2).off === 'focus' && tape.at(-1).at - tape.at(-2).at > 3500)
@@ -238,11 +259,10 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
     await skipTo(page, 'Get a journal and pen')
     await page.click('.act-row .btn', 'I’m ready')
     await phase(page, 'The week you’re finishing')
-    await page.until('read in order', () => {
-      const i = ['Here’s what you chose for the week you’re finishing.', 'Delta', 'Epsilon', 'Zeta'].map(x => said.findIndex(y => y.text === x))
-      return i[0] >= 0 && i.every((n, j) => !j || n === i[j - 1] + 1)
-    })
-    assert.equal(await page.eval(() => said.some(x => /last week|is over/i.test(x.text))), false)
+    await page.until('told where to look', () => said.includes('Here’s what you chose for the week you’re finishing.') && said.includes('Open your eyes for a moment, and read them on the screen.'))
+    for (const action of ['Delta', 'Epsilon', 'Zeta']) await page.until(action, x => document.querySelector('.say').textContent === x, action)
+    await page.until('eyes closed again', () => said.includes('Now close your eyes again.'))
+    assert.equal(await page.eval(() => said.some(x => /last week|is over/i.test(x))), false)
   })
 
   it('refreshing in a quiet minute comes back paused at the same second', async t => {
@@ -302,7 +322,7 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
     await saveWeek(page)
     await page.has('.review .err', 'Your plan is still here')
     assert.equal(await page.eval(() => document.querySelector('.commit-row textarea').value), ACTIONS.Brother)
-    assert.equal(await page.eval(() => said.some(x => x.text.startsWith('Your week is saved'))), false)
+    assert.equal(await page.eval(() => said.some(x => x.startsWith('Your week is saved'))), false)
     assert.equal(await page.eval(() => document.querySelectorAll('#week-card .commit, [data-id="call-sam-for-twenty-minutes"]').length), 0, 'taken back off the board')
     await page.eval(() => { window.stale = true })
     await page.cdp('Page.reload')
@@ -391,13 +411,13 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
   })
 
   it('says so when music or a voice is missing, and going without is your choice', async t => {
-    const page = await visit(t, {scripts: [`window.noVoices = true; window.noMusic = true; { const real = fetch; fetch = (url, ...a) => window.noMusic && String(url).includes('/audio/') ? Promise.resolve(new Response('', {status: 404})) : real(url, ...a) }`]})
+    const page = await visit(t, {scripts: [`window.noVoice = true; window.noMusic = true; { const real = fetch; fetch = (url, ...a) => window.noMusic && String(url).includes('/audio/') ? Promise.resolve(new Response('', {status: 404})) : real(url, ...a) }`]})
     await launch(page)
     await page.has('.launch-note', 'The music did not load.')
-    await page.has('.launch-note', 'only has online voices')
+    await page.has('.launch-note', 'The narrator did not load.')
     assert.equal(await page.eval(() => document.querySelector('.launch .btn.white').disabled), true)
     await page.click('.launch-note .pill', 'Go without music')
-    await page.lacks('.launch-note', 'did not load')
+    await page.lacks('.launch-note', 'The music did not load')
     assert.equal(await page.eval(() => document.querySelector('.launch .btn.white').disabled), true, 'the voice is a separate choice')
     await page.click('.launch-note .pill', 'Read it on screen')
     await page.has('.launch-note', 'the words wait on screen')
@@ -417,12 +437,12 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
   it('the voice sample never gets in the way of the session, and settings keep a pause paused', async t => {
     const page = await visit(t)
     await launch(page)
-    await page.eval(() => { speechSynthesis.pause(); window.slowVoice = true })
+    await page.eval(() => { window.slowVoice = true })
     await page.click('.launch .pill', 'Hear the voice')
-    await page.until('sample playing', () => speechSynthesis.speaking)
+    await page.until('sample playing', () => said.length > 0)
     await page.eval(() => { window.slowVoice = false })
     await page.click('.launch .btn', 'Start')
-    await page.until('straight into the session', () => said.some(x => x.text === 'Move however feels natural.'))
+    await page.until('straight into the session', () => said.some(x => x === 'Move however feels natural.'))
     assert.equal(await page.eval(() => !!document.querySelector('.paused')), false)
     await skipTo(page, 'Get a journal and pen')
     await page.click('.act-row .btn', 'I’m ready')
@@ -430,7 +450,9 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
     await page.click('.player .pill', 'Pause')
     await page.click('.player .pill', 'Sound')
     const lines = await page.eval(() => said.length)
-    await page.click('.settings .pill', 'Hear it')
+    await page.eval(() => { const m = document.querySelector('[aria-label="Meditation music"]'); m.value = 'bowls'; m.dispatchEvent(new Event('change')) })
+    await page.until('the other music takes over', () => tape.filter(x => x.on === 'focus').length === 2 && tape.some(x => x.off === 'focus'))
+    await page.click('.settings .pill', 'Hear them together')
     await page.until('sample heard', n => said.length > n, lines)
     await page.eval(() => { const m = document.querySelector('[aria-label="Music volume"]'); m.value = 0.3; m.dispatchEvent(new Event('input')) })
     await page.click('.settings .btn', 'Done')
@@ -438,25 +460,25 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
     const count = await page.eval(() => said.length)
     await new Promise(resolve => setTimeout(resolve, 900))
     assert.equal(await page.eval(() => said.length), count, 'still paused')
-    assert.equal(await page.eval(() => JSON.parse(localStorage.getItem('daily-matrix-sound')).music), 0.3)
+    assert.deepEqual(await page.eval(() => { const {music, bed} = JSON.parse(localStorage.getItem('daily-matrix-sound')); return [music, bed] }), [0.3, 'bowls'])
     await page.click('.act-row .btn', 'Resume')
     await page.until('goes on', n => said.length > n, count)
     assert.equal(await page.eval(() => overlap), false)
   })
 
-  it('a voice that dies mid-session pauses it and offers a way on', async t => {
+  it('a narrator that stops loading pauses the session and offers a way on', async t => {
     const page = await visit(t)
     await launch(page)
     await page.click('.launch .btn', 'Start')
     await phase(page, 'Build up energy')
+    await page.eval(() => { window.noVoice = true }) // what is already here still plays; the rest cannot be fetched
     await skipTo(page, 'Get a journal and pen')
-    await page.eval(() => { window.broken = true })
     await page.click('.act-row .btn', 'I’m ready')
-    await page.has('.paused', 'The voice stopped working')
+    await page.has('.paused', 'The narrator could not load the next line')
     await page.click('.act-row .btn', 'Try again')
-    await page.has('.paused', 'The voice stopped working')
+    await page.has('.paused', 'The narrator could not load the next line')
     await page.click('.act-row .pill', 'Read it on screen')
-    await page.has('.say', 'Rest your hands')
+    await page.has('.say', 'Bring to mind')
     await page.until('moving', () => !document.querySelector('.paused'))
   })
 

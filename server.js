@@ -41,6 +41,7 @@ const STATIC = {
   '/week.js': ['lib/week.js', JS],
   '/session.js': ['lib/session.js', JS],
   '/planning-cues.mjs': ['lib/planning-cues.mjs', JS],
+  '/narration.js': ['lib/narration.js', JS],
   '/app.css': ['public/app.css', 'text/css; charset=utf-8'],
   '/logic.js': ['lib/logic.js', JS],
   '/merge.js': ['lib/merge.js', JS],
@@ -49,7 +50,10 @@ const STATIC = {
   '/icon-192.png': ['public/icon-192.png', 'image/png'],
   '/icon-512.png': ['public/icon-512.png', 'image/png'],
   '/audio/energy.mp3': ['public/audio/energy.mp3', 'audio/mpeg', KEEP],
-  '/audio/focus-loop.mp3': ['public/audio/focus-loop.mp3', 'audio/mpeg', KEEP],
+  '/audio/meditation-pads.mp3': ['public/audio/meditation-pads.mp3', 'audio/mpeg', KEEP],
+  '/audio/meditation-bowls.mp3': ['public/audio/meditation-bowls.mp3', 'audio/mpeg', KEEP],
+  '/audio/meditation-tide.mp3': ['public/audio/meditation-tide.mp3', 'audio/mpeg', KEEP],
+  '/voice/lines.json': ['public/voice/lines.json', 'application/json; charset=utf-8', KEEP],
 }
 
 export function configFromEnv(env = process.env) {
@@ -284,6 +288,8 @@ export function createServer(options = {}) {
     if (req.method === 'GET') {
       if (Object.hasOwn(STATIC, url.pathname)) return sendFile(res, ...STATIC[url.pathname])
       const photo = /^\/vision\/([a-z0-9-]+\.jpg)$/.exec(url.pathname)
+      const spoken = /^\/voice\/([a-z0-9]+\.mp3)$/.exec(url.pathname)
+      if (spoken) return sendFile(res, `public/voice/${spoken[1]}`, 'audio/mpeg', KEEP)
       if (photo) return sendFile(res, `public/vision/${photo[1]}`, 'image/jpeg', KEEP)
     }
     notFound(res)

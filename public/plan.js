@@ -1,11 +1,13 @@
 // Planning: the opening words, then a choice of span. A week goes to weekly.js. A month, quarter or
 // year is primed and planned here. Nothing is saved until the last screen; answers wait in this tab.
-import {HORIZONS, LENGTHS, WORDS, planPeriod, primingScript, scriptMinutes} from '/plan-logic.js'
-import {voice as speaker} from '/sound.js'
+import {HORIZONS, LENGTHS, WORDS, planPeriod, primingLines, primingScript, scriptMinutes} from '/plan-logic.js'
+import {sentences} from '/session.js'
+import {createSound} from '/sound.js'
 import {planningWeek, weekLabel} from '/week.js'
 import {createWeekly} from '/weekly.js'
 
 const DRAFT = 'daily-matrix-plan-draft'
+const MUSIC = 0.8
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 const clean = list => (list ?? []).map(s => s.trim()).filter(Boolean)
 const day = iso => {
@@ -105,98 +107,6 @@ function createScene(canvas) {
   }
 }
 
-/* ---------- music: a slow pad made on the spot, so there is no file to load ---------- */
-
-const CHORDS = [
-  [73.42, 146.83, 220, 277.18, 329.63], [98, 146.83, 246.94, 293.66, 369.99],
-  [61.74, 123.47, 220, 293.66, 369.99], [55, 164.81, 220, 277.18, 246.94],
-]
-
-function createMusic() {
-  const Context = window.AudioContext || window.webkitAudioContext
-  if (!Context) return null
-  let ctx
-  let out
-  let room
-  let timer
-  let turn = 0
-  let on = true
-  function tone(freq, start, rise, stay, fall, level, type = 'sine') {
-    const osc = ctx.createOscillator()
-    const gain = ctx.createGain()
-    osc.type = type
-    osc.frequency.value = freq
-    osc.detune.value = Math.random() * 8 - 4
-    gain.gain.setValueAtTime(0, start)
-    gain.gain.linearRampToValueAtTime(level, start + rise)
-    gain.gain.setValueAtTime(level, start + rise + stay)
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + rise + stay + fall)
-    osc.connect(gain).connect(room)
-    osc.start(start)
-    osc.stop(start + rise + stay + fall + 0.1)
-  }
-  function chord() {
-    const notes = CHORDS[turn++ % CHORDS.length]
-    notes.forEach((f, i) => {
-      tone(f, ctx.currentTime + i * 0.35, 5, 5, 8, i ? 0.05 : 0.11)
-      tone(f * 2.001, ctx.currentTime + i * 0.35, 7, 2, 8, 0.012, 'triangle')
-    })
-  }
-  return {
-    start() {
-      if (ctx) return ctx.resume()
-      ctx = new Context()
-      out = ctx.createGain()
-      out.gain.value = 0
-      const length = ctx.sampleRate * 5
-      const echo = ctx.createBuffer(2, length, ctx.sampleRate)
-      for (const channel of [0, 1]) {
-        const data = echo.getChannelData(channel)
-        for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 3
-      }
-      const reverb = ctx.createConvolver()
-      reverb.buffer = echo
-      const soft = ctx.createBiquadFilter()
-      soft.type = 'lowpass'
-      soft.frequency.value = 1500
-      const wet = ctx.createGain()
-      wet.gain.value = 0.55
-      room = ctx.createGain()
-      room.connect(soft).connect(out)
-      soft.connect(reverb).connect(wet).connect(out)
-      out.connect(ctx.destination)
-      out.gain.linearRampToValueAtTime(on ? 0.75 : 0, ctx.currentTime + 4)
-      chord()
-      timer = setInterval(chord, 11_000)
-    },
-    bell(up = 0) {
-      if (ctx) [587.33, 880, 1174.66].forEach((f, i) => tone(f * (up ? 1.5 : 1), ctx.currentTime + i * 0.09, 0.02, 0.05, 4.5, 0.035 / (i + 1)))
-    },
-    celebrate() {
-      if (ctx) [293.66, 369.99, 440, 587.33, 739.99, 880].forEach((f, i) => tone(f, ctx.currentTime + i * 0.16, 0.9, 1.6, 5, 0.05))
-    },
-    pause: () => ctx?.suspend(),
-    resume: () => ctx?.resume(),
-    set(value) {
-      on = value
-      if (!ctx) return
-      out.gain.cancelScheduledValues(ctx.currentTime)
-      out.gain.setTargetAtTime(on ? 0.75 : 0, ctx.currentTime, 0.5)
-    },
-    stop() {
-      clearInterval(timer)
-      if (!ctx) return
-      out.gain.cancelScheduledValues(ctx.currentTime)
-      out.gain.setTargetAtTime(0, ctx.currentTime, 0.8)
-      const old = ctx
-      ctx = null
-      setTimeout(() => old.close(), 3500)
-    },
-  }
-}
-
-const speech = window.speechSynthesis
-
 /* ---------- the session ---------- */
 
 export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, savePlan, saveWeek, showWeek}) {
@@ -228,7 +138,7 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
   function fresh() {
     const previous = [...getStore().plans].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0]
     return {
-      period: null, length: 'full', voice: !!speech, music: true, identity: previous?.identity ?? [], people: previous?.people ?? [],
+      period: null, length: 'full', voice: true, music: true, identity: previous?.identity ?? [], people: previous?.people ?? [],
       grateful: [], wins: [], lights: [], opportunities: [], actions: {}, skip: [], review: '',
     }
   }
@@ -236,8 +146,15 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
   const weekly = createWeekly({h, button, today, getStore, saveWeek, host: {
     root: () => root, stage: (...args) => stage(...args), scene: values => scene.set(values), close: () => close(), showWeek,
   }})
+  // The meditation music chosen under Sound in weekly planning.
+  const bed = () => { try { return JSON.parse(localStorage.getItem('daily-matrix-sound'))?.bed } catch {} }
+  function startMusic() {
+    music.unlock()
+    music.bed('focus')
+  }
+
   function week(view) {
-    music?.stop()
+    music.close()
     weekly.setUp()
     view()
   }
@@ -253,7 +170,8 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
     document.body.append(root)
     app.inert = true
     scene = createScene(root.querySelector('.scene'))
-    music = createMusic()
+    music = createSound({meditation: bed()})
+    music.volume(MUSIC)
     document.addEventListener('keydown', onKey)
     if (view) week(view)
     else if (weekly.unfinished()) week(weekly.launch)
@@ -264,7 +182,7 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
     if (!root) return
     stopPlayer()
     weekly.tearDown()
-    music?.stop()
+    music.close()
     scene.stop()
     document.removeEventListener('keydown', onKey)
     root.remove()
@@ -338,7 +256,7 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
             choose()
           }),
           button('btn white', back ? 'Pick up where I left off' : 'Begin', () => {
-            if (draft.music) music?.start()
+            if (draft.music) startMusic()
             if (back) go(draft.step ?? 0)
             else choose()
           }))))
@@ -528,8 +446,8 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
         draft[key] = !draft[key]
         el.setAttribute('aria-pressed', String(draft[key]))
         if (key === 'music') {
-          if (draft.music) music?.start()
-          music?.set(draft.music)
+          if (draft.music) startMusic()
+          music.volume(draft.music ? MUSIC : 0)
         }
         keep()
       }, {'aria-pressed': String(draft[key])})
@@ -540,7 +458,7 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
       h('h1', {}, 'Find a quiet place.'),
       h('p', {class: 'ask-text'}, 'You will remember who you are, go back to what you are grateful for, pray for your people, and see your three wins already done.'),
       pick('Length', Object.entries(LENGTHS).map(([k, v]) => [k, v.name]), () => draft.length, value => { draft.length = value }),
-      h('div', {class: 'pick'}, speech && toggle('Voice', 'voice'), toggle('Music', 'music')),
+      h('div', {class: 'pick'}, toggle('Voice', 'voice'), toggle('Music', 'music')),
       h('p', {class: 'hint'}, time),
       h('div', {class: 'row mid'}, button('pill', 'Back', () => go(step - 1)), button('btn white', 'Start', play))))
     root.querySelector('.btn').focus({preventScroll: true})
@@ -554,7 +472,9 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
 
   function play() {
     stopPlayer()
-    if (draft.music) music?.start()
+    music.unlock()
+    if (draft.music) startMusic()
+    if (draft.voice) music.narrator.load(primingLines().slice(0, 8))
     navigator.wakeLock?.request('screen').then(lock => { wake = lock }, () => {})
     const all = script()
     const total = all.reduce((sum, line) => sum + line.hold, 0)
@@ -586,11 +506,12 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
       beat = ''
       held = false
       const line = all[at]
-      if (line.phase !== all[at - 1]?.phase) music?.bell(line.phase === 'Victory')
+      if (line.phase !== all[at - 1]?.phase) music.bell()
       scene.set({light: line.light, breath: 0, glow: 0})
       orb.hidden = line.kind !== 'breath'
       write(line.kind === 'breath' ? 'Breathe in' : line.text, line)
-      voice(line.kind === 'breath' ? '' : [line.text, line.sub].filter(Boolean).join('. '))
+      voice(line.kind === 'breath' ? '' : line.text, line.sub)
+      for (const next of all.slice(at + 1, at + 4)) music.narrator.ready(next.text)
       box.classList.toggle('celebrating', line.kind === 'celebrate')
     }
     function write(text, line = {}) {
@@ -601,14 +522,24 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
       wordsBox.append(h('div', {class: line.mine ? 'mine' : ''}, h('p', {}, text), line.sub && h('small', {}, line.sub),
         line.kind === 'celebrate' && h('small', {class: 'hold'}, 'Press and hold')))
     }
-    async function voice(text) {
-      speaker.cancel()
+    // The narrator reads the script. Your own words stay on screen, in silence, for you.
+    let breath = 0
+    async function voice(...texts) {
+      music.narrator.cancel()
+      const mine = ++breath
       speaking = false
-      if (!draft.voice || !text) return
-      const mine = at
-      speaking = true
-      await speaker.speak(text)
-      if (mine === at) speaking = false
+      if (!draft.voice) return
+      music.duck(true)
+      for (const text of texts.filter(t => music.narrator.has(t))) {
+        speaking = true
+        for (let i = 0; i < sentences(text).length; i++) {
+          await music.narrator.speak(text, i)
+          await new Promise(resolve => setTimeout(resolve, 500))
+          if (mine !== breath) return
+        }
+      }
+      speaking = false
+      music.duck(false)
     }
     function breathe() {
       const t = spent % 12
@@ -636,13 +567,8 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
       paused = value
       pauseBtn.textContent = paused ? '▶' : '❚❚'
       pauseBtn.setAttribute('aria-label', paused ? 'Play' : 'Pause')
-      if (paused) {
-        speech?.pause()
-        music?.pause()
-      } else {
-        speech?.resume()
-        if (draft.music) music?.resume()
-      }
+      if (paused) music.pause() // holds the narrator mid-word too
+      else music.resume()
     }
     function awake() {
       box.classList.remove('idle')
@@ -653,7 +579,7 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
       awake()
       if (all[at].kind !== 'celebrate' || event.target.closest('button')) return
       held = true
-      music?.celebrate()
+      music.swell()
       navigator.vibrate?.([20, 60, 30, 60, 50])
     }
     const release = () => {
@@ -680,7 +606,9 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
       stop() {
         cancelAnimationFrame(raf)
         clearTimeout(idle)
-        speaker.cancel()
+        breath++
+        music.narrator.cancel()
+        music.duck(false)
         wake?.release?.()
         wake = null
         box.className = 'stage'
@@ -757,7 +685,7 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
   function finished(count, where) {
     forget()
     draft = {...draft, period: null}
-    music?.celebrate()
+    music.swell()
     stage(1, h('div', {class: 'opening high'},
       h('p', {class: 'vast l1'}, 'Now create it.'),
       h('p', {class: 'from l2'}, count ? `${count} ${count === 1 ? 'thing is' : 'things are'} on ${where}.` : 'Your plan is saved.'),

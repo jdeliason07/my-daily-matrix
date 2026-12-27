@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {closing, opening, rolePractice} from '../lib/planning-cues.mjs'
+import {READ_THEM, narrated} from '../lib/narration.js'
 import {createSession, readingTime, sentences} from '../lib/session.js'
 
 const settle = () => new Promise(resolve => setImmediate(resolve))
@@ -12,7 +13,7 @@ function rig({wordMs = 420, voiced = true} = {}) {
   const log = [] // {at, kind, ...}
   const note = (kind, extra) => log.push({at: now, kind, ...extra})
   const r = {
-    log, wordMs, voiced, soundOk: true, voiceOk: true, speaking: 0, most: 0,
+    log, wordMs, voiced, own: [], soundOk: true, voiceOk: true, speaking: 0, most: 0,
     clock: {now: () => now, sleep: ms => new Promise(resolve => timers.push({due: now + ms, resolve}))},
     // Let `ms` of pretend time pass, one timer at a time.
     async pass(ms, until = () => false) {
@@ -36,7 +37,9 @@ function rig({wordMs = 420, voiced = true} = {}) {
     span: (kind, id) => log.filter(e => e.kind === kind && e.id === id),
   }
   const speaker = {
-    async speak(text) {
+    has: line => !r.own.includes(line),
+    async speak(line, sentence) {
+      const text = sentences(line)[sentence]
       if (!r.voiceOk) return false
       note('say', {text, id: r.session.view().cue.id})
       r.most = Math.max(r.most, ++r.speaking)
@@ -305,4 +308,36 @@ test('a loop with silence added at its ends still joins without a click', async 
   let quietest = 1
   for (let i = 0; i < out.length; i += 480) quietest = Math.min(quietest, Math.max(...out.subarray(i, i + 480).map(Math.abs)))
   assert.ok(quietest > 0.08, 'no silent gap')
+})
+
+test('your own words are left on screen in silence, and the narrator speaks around them', async () => {
+  const previous = ['Finish a draft of the talk', 'Call home']
+  const r = rig()
+  r.own = [...previous, 'Kite surfer.']
+  r.session.load(narrated(opening(previous), {previous}), {index: 2})
+  r.session.play()
+  const shown = []
+  assert.ok(await r.pass(120_000, () => {
+    const {caption, line, phase} = r.session.view()
+    if (phase === 'before' && previous.includes(caption) && shown.at(-1) !== caption) shown.push(caption)
+    return r.session.view().phase === 'clock'
+  }))
+  assert.deepEqual(shown, previous)
+  const said = r.log.filter(e => e.kind === 'say').map(e => e.text)
+  assert.ok(!said.some(x => previous.includes(x)), 'never spoken')
+  const [asked, closed] = [READ_THEM, 'Now close your eyes again.'].map(x => r.log.find(e => e.kind === 'say' && e.text === x).at)
+  assert.ok(closed - asked > readingTime(previous[0]) + readingTime(previous[1]), 'time to read both')
+  assert.ok(said.indexOf(READ_THEM) > 0 && said.indexOf('Let each one settle.') > said.indexOf('Now close your eyes again.'))
+
+  r.session.load(narrated(rolePractice(['brother', 'Kite surfer', 'Friend'])))
+  r.session.play()
+  await r.pass(20_000)
+  r.session.skip()
+  await r.pass(5000)
+  r.session.skip()
+  await r.pass(20_000)
+  const names = r.log.filter(e => e.kind === 'say').map(e => e.text)
+  assert.ok(names.includes('Brother.'), 'a common role is spoken by name')
+  assert.ok(names.includes('The second role on your list.'), 'any other is spoken by its place')
+  assert.equal(r.session.view().caption, 'Walk through an ordinary day in this role. What small things need your attention? Is there a promise to keep, a call to make, something you’ve put off?')
 })
