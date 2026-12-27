@@ -144,6 +144,7 @@ export function createSound({onLost = () => {}, meditation = 'pads'} = {}) {
       if (!Context) return false
       open()
       const buffer = await fetched(address(want))
+      if (mine !== turn || !ctx) return true // left while it was loading
       if (!buffer || !(await running())) return false
       if (mine !== turn) return true
       const source = ctx.createBufferSource()
