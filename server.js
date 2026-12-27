@@ -16,7 +16,7 @@ const BODY_MAX = 1_200_000
 const MIN_PASSWORD = 12
 const POLL_MS = 15_000
 
-const HEADERS = {
+export const HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
@@ -69,7 +69,7 @@ export function configFromEnv(env = process.env) {
     branch: env.GITHUB_BRANCH ?? '',
     allowed: logins.map(l => l.trim().toLowerCase()).filter(Boolean),
     origin: (env.APP_ORIGIN ?? '').replace(/\/+$/, ''),
-    trustProxy: env.TRUST_PROXY === '1' || !!env.RAILWAY_ENVIRONMENT,
+    trustProxy: env.TRUST_PROXY === '1' || !!env.RAILWAY_ENVIRONMENT || !!env.VERCEL,
     port: Number(env.PORT) || 8080,
     localPath: env.LOCAL_STORE_PATH || './store.json',
     insecure: env.NODE_ENV !== 'production' && env.ALLOW_INSECURE_LOCAL === '1' && local,
@@ -287,16 +287,22 @@ export function createServer(options = {}) {
   })
 }
 
-export function startFromEnv(env = process.env) {
-  const config = configFromEnv(env)
+function serverFromEnv(config) {
   let driver = null
   if (config.ready) driver = createGitHubDriver(config)
   else if (config.insecure) driver = createFileDriver(path.resolve(config.localPath))
-  const server = createServer({config, driver})
+  return createServer({config, driver})
+}
+
+export function startFromEnv(env = process.env) {
+  const config = configFromEnv(env)
+  const server = serverFromEnv(config)
   server.listen(config.port, '0.0.0.0', () => {
     console.log(`daily-matrix listening on ${server.address().port} ready=${config.ready || config.insecure}`)
   })
   return server
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) startFromEnv()
+// `node server.js` listens on PORT. Vercel imports this file instead and serves the default export.
+const direct = !!process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
+export default direct ? startFromEnv() : serverFromEnv(configFromEnv())

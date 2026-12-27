@@ -28,18 +28,15 @@ At least 12 characters. This is what you type to open the board.
 
 ### 4. Deploy
 
-Any Node 20+ host works. In Railway's dashboard: New Project → Deploy from GitHub repo → pick this repository (`my-daily-matrix`), add the four variables below under Variables, then Settings → Networking → Generate Domain. Or from a terminal:
+**Vercel.** Import this repository (`my-daily-matrix`), add these under Settings → Environment Variables, then redeploy, because variables only reach new deployments:
 
-```bash
-railway login
-railway init
-railway up
-railway variables set GITHUB_REPO=jdeliason07/my-daily-matrix-data
-railway variables set GITHUB_TOKEN=github_pat_...
-railway variables set APP_PASSWORD='a long password'
-railway variables set TRUST_PROXY=1
-railway domain
 ```
+GITHUB_REPO=jdeliason07/my-daily-matrix-data
+GITHUB_TOKEN=github_pat_...
+APP_PASSWORD=a long password
+```
+
+**Railway, or any Node 20+ host.** Run `node server.js` with the same variables, plus `TRUST_PROXY=1` behind a proxy. On Railway: New Project → Deploy from GitHub repo, add the variables, then Settings → Networking → Generate Domain.
 
 The app commits each save to the data repository as "Update store.json". Those commits do not redeploy the app.
 
@@ -50,7 +47,7 @@ If a setting is missing, the page lists what is still needed.
 | `GITHUB_REPO` | yes | `owner/repo` of the private data repository |
 | `GITHUB_TOKEN` | yes | Fine-grained token, data repository only, Contents: Read and write |
 | `APP_PASSWORD` | yes, unless GitHub sign-in is configured | 12 or more characters; shorter values count as unset |
-| `TRUST_PROXY` | on Railway | `1`, so the sign-in limit uses the real client address |
+| `TRUST_PROXY` | behind a proxy | `1`, so the sign-in limit uses the real client address. Vercel and Railway are detected |
 | `SESSION_SECRET` | no | Cookie signing key; derived from the token if unset |
 | `GITHUB_BRANCH` | no | Defaults to the repository's default branch |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | no | GitHub sign-in |

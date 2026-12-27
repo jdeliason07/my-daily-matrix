@@ -8,7 +8,7 @@ import {createLimiter, deriveSecret, passwordsMatch, readSession, signSession} f
 import {createGitHubDriver} from '../lib/github.js'
 import {STARTER_VISION_BOARD} from '../lib/logic.js'
 import {createFileDriver, createMemoryDriver, gitBlobSha} from '../lib/store.js'
-import {configFromEnv, createServer} from '../server.js'
+import vercelServer, {HEADERS, configFromEnv, createServer} from '../server.js'
 
 const raw = await readFile(new URL('./fixtures/store.json', import.meta.url), 'utf8')
 const PASSWORD = 'correct horse battery'
@@ -294,4 +294,13 @@ test('auth helpers and configuration', async t => {
   assert.equal(data.ready, false)
   assert.equal(data.needs.length, 4)
   assert.deepEqual((await call('/api/health')).data, {ok: true, ready: false})
+})
+
+test('Vercel gets a server to run, and the same security headers for static files', async () => {
+  assert.equal(typeof vercelServer.listen, 'function')
+  assert.equal(vercelServer.listening, false, 'importing the file does not open a port')
+  const {headers} = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'))
+  const {'Cache-Control': _, ...expected} = HEADERS
+  assert.deepEqual(Object.fromEntries(headers[0].headers.map(h => [h.key, h.value])), expected)
+  assert.equal(configFromEnv({VERCEL: '1'}).trustProxy, true)
 })
