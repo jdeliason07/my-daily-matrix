@@ -62,6 +62,12 @@ If a setting is missing, the page lists what is still needed.
 
 The styles are in `public/app.css`: one set of color variables for dark (the default) and one for light. The first visit on each device plays a short demo, four slides and then a spotlight tour, from `public/tour.js`. The **?** button replays it. The demo only looks at the page; it never changes your data, and the note that you've seen it stays in that browser.
 
+## Planning sessions
+
+**Plan** opens a guided session for a week, month, quarter or year. The order follows Casey Baugh's Sunday Planning worksheet: who am I, priming (gratitude, prayer, three goals already done), what lights me up, biggest opportunities, roles and goals, then an honest look back. The guided part draws its own sunrise, makes its own music, and speaks with the device's voice, so there is nothing to download.
+
+Nothing is saved until **Make it real**. Then the session is kept in `store.json` under `plans`, and the items you leave checked go to the matrix (week, month), the quarterly goals (quarter) or the yearly goals (year). Until then answers stay in that browser tab.
+
 ## How saving works
 
 Each change sends the whole store plus the SHA of the version it was based on. If the file has moved on, the server does a three-way merge: edits to different fields are combined, and edits to the same field get a 409, after which the page reloads the newer copy. Loading never writes. Open pages check for changes every 15 seconds.

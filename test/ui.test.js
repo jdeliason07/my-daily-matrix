@@ -560,6 +560,121 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     })
   }
 
+  // Walk the session. `answers` are the lines typed on each writing screen, in order.
+  async function plan(page, span, answers) {
+    const answer = async (title, list) => {
+      await page.has('.sheet h1', title)
+      await page.eval(values => {
+        const fields = document.querySelectorAll('.sheet input[type=text], .sheet textarea')
+        values.forEach((value, i) => {
+          fields[i].value = value
+          fields[i].dispatchEvent(new Event('input'))
+        })
+      }, list)
+      await page.click('.sheet .btn', 'Continue')
+    }
+    await page.click('#plan-btn, #plan-dock')
+    await page.click('.opening .btn', 'Begin')
+    await page.eval(i => document.querySelectorAll('.span')[i].click(), ['week', 'month', 'quarter', 'year'].indexOf(span))
+    await page.click('.opening .btn', 'Continue')
+    await answer('Who am I?', answers.identity)
+    await answer('Moments you are grateful for', ['The lake'])
+    await answer('Who will you pray for?', ['Mom'])
+    await answer('Three wins by', answers.wins)
+    await page.click('.sheet .btn', 'Start')
+    await page.has('.words', 'Sit up tall')
+    return answer
+  }
+
+  it('a planning session guides, saves the plan and fills the matrix', async t => {
+    const page = await open(t)
+    const answer = await plan(page, 'week', {identity: ['a finisher'], wins: ['I launched it', 'I ran daily']})
+    const line = () => [...document.querySelectorAll('.words > div:not(.gone) p')].at(-1).textContent
+    await page.until('it moves on by itself', () => ![...document.querySelectorAll('.words > div:not(.gone) p')].at(-1).textContent.startsWith('Sit up'))
+    const key = name => page.cdp('Input.dispatchKeyEvent', {type: 'keyDown', key: name, code: name})
+    const heard = []
+    for (let i = 0; i < 60 && await page.eval(() => !!document.querySelector('.playing')); i++) {
+      heard.push(await page.eval(line))
+      await key('ArrowRight')
+    }
+    for (const text of ['I am a finisher', 'The lake', 'Mom', 'I launched it', 'I ran daily', 'Now, plan it.']) assert.ok(heard.includes(text), text)
+
+    await answer('What lights me up?', ['The ski trip'])
+    await answer('Biggest opportunities', ['Finish the checklist', 'Skip me'])
+    await answer('Every role you carry', ['Plan the route', 'Draft quarterly budget'])
+    await answer('Look back', ['Mixed week.'])
+    await page.has('.sheet h1', 'Here is your plan.')
+    await page.eval(() => {
+      document.querySelector('[aria-label="Add Skip me"]').click()
+      const day = document.querySelector('[aria-label="Day for Plan the route"]')
+      day.selectedIndex = 3
+      day.dispatchEvent(new Event('change'))
+    })
+    page.state.failing = true
+    await page.click('.sheet .btn', 'Make it real')
+    await page.has('.sheet .err', 'Your plan is still here')
+    page.state.failing = false
+    await page.click('.sheet .btn', 'Make it real')
+    await page.has('.opening', 'Now create it.')
+    await page.click('.opening .btn', 'Go to my board')
+    await page.has('#plan-card', 'I launched it')
+
+    const {plans, tasks} = await page.saved()
+    assert.equal(plans.length, 1)
+    assert.deepEqual([plans[0].horizon, plans[0].wins, plans[0].lights, plans[0].review], ['week', ['I launched it', 'I ran daily'], ['The ski trip'], 'Mixed week.'])
+    const added = tasks.filter(x => x.reason.startsWith('Planned for'))
+    assert.deepEqual(added.map(x => [x.title, x.role]), [['Finish the checklist', ''], ['Plan the route', 'role-a']], 'unchecked and repeated items stay off')
+    const start = new Date(`${plans[0].start}T12:00:00`)
+    start.setDate(start.getDate() + 2)
+    assert.equal(added[1].due, isoDay(start))
+
+    await page.click('#plan-card .btn-link', 'Read the plan')
+    await page.has('.planner', 'Finish the checklist')
+    await page.click('.planner .btn', 'Close')
+    await page.click('#plan-btn')
+    await page.click('.opening .btn', 'Begin')
+    await page.eval(() => document.querySelector('.span').click())
+    await page.click('.opening .btn', 'Continue')
+    assert.equal(await page.eval(() => document.querySelector('.sheet input').value), 'a finisher', 'it remembers who you are')
+  })
+
+  for (const [span, size, check] of [
+    ['quarter', DESKTOP, s => s.quarterlyGoals.find(q => q.name === 'Role A')?.goals.map(g => [g.text, g.role])],
+    ['year', PHONE, s => s.goals.physical.y1.slice(1).map(g => [g.text, g.role ?? 'role-a'])],
+  ]) {
+    it(`a ${span} plan becomes ${span === 'year' ? 'yearly' : 'quarterly'} goals at ${size[0]} px`, async t => {
+      const page = await open(t, {size})
+      const answer = await plan(page, span, {identity: [], wins: []})
+      await page.click('.player .pill', 'Skip to planning')
+      await answer('What lights me up?', [])
+      await answer('Biggest opportunities', [])
+      await answer(span === 'year' ? 'Every part of your life' : 'Every role you carry', ['Big thing'])
+      await answer('Look back', [])
+      await page.click('.sheet .btn', 'Make it real')
+      await page.has('.opening', 'Now create it.')
+      const store = await page.saved()
+      assert.deepEqual(check(store), [['Big thing', 'role-a']])
+      assert.equal(store.tasks.length, JSON.parse(raw).tasks.length)
+    })
+  }
+
+  it('leaving a session keeps your answers in the tab and saves nothing', async t => {
+    const page = await open(t)
+    await plan(page, 'month', {identity: ['patient'], wins: ['Done']})
+    await page.cdp('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Escape', code: 'Escape'})
+    await page.has('.ask', 'Leave for now?')
+    await page.click('.ask .pill', 'Leave')
+    await page.until('closed', () => !document.querySelector('.planner') && !document.querySelector('#app').inert)
+    assert.equal((await page.saved()).plans, undefined)
+    await page.reload()
+    await page.click('#plan-btn')
+    await page.click('.opening .btn', 'Pick up where I left off')
+    await page.has('.sheet h1', 'Find a quiet place.')
+    for (let i = 0; i < 4; i++) await page.click('.sheet .pill', 'Back')
+    await page.has('.sheet h1', 'Who am I?')
+    assert.equal(await page.eval(() => document.querySelector('.sheet input').value), 'patient')
+  })
+
   it('no slide is cut off in a short window', async t => {
     for (const size of [[1280, 600], [667, 375], [360, 640]]) {
       const page = await open(t, {size, firstRun: true})

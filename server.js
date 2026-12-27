@@ -33,6 +33,8 @@ const STATIC = {
   '/app.js': ['public/app.js', JS],
   '/theme.js': ['public/theme.js', JS],
   '/tour.js': ['public/tour.js', JS],
+  '/plan.js': ['public/plan.js', JS],
+  '/plan-logic.js': ['lib/plan.js', JS],
   '/app.css': ['public/app.css', 'text/css; charset=utf-8'],
   '/logic.js': ['lib/logic.js', JS],
   '/merge.js': ['lib/merge.js', JS],

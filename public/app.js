@@ -1,5 +1,7 @@
 import {jsonEq, mergeStores} from '/merge.js'
 import {createDemo} from '/tour.js'
+import {createPlanner} from '/plan.js'
+import {currentPlan} from '/plan-logic.js'
 import {
   AREAS, AREA_CYCLE, HZ, Q2_TARGET, addDays, allGoals, areaName, denverISODate, denverParts, dueLabel, fillStore, formatShort,
   goalsOf, isVisionImageUrl, isoDay, linkCounts, linkText, msUntilNextDenverDay, openCounts, parseDay, q2Label,
@@ -1174,12 +1176,13 @@ function renderLightbox() {
 
 // Each entry: the element that holds any open editor, and the function that redraws it.
 const SECTIONS = [
+  ['plan-card', renderPlan],
   ['today', renderHeader], ['ideas-body', renderIdeas], ['q1', renderMatrix], ['habits-body', renderHabits],
   ['priorities-body', renderPriorities], ['roles-body', renderRoles], ['quarterly-body', renderQuarterly],
   ['areas', renderGoals], ['mission-body', renderMission], ['wins-body', renderWins], ['vision-body', renderVision],
   ['bucket-body', renderBucket],
 ]
-const editorOpen = () => !!document.querySelector(`#app :is(${OPEN_EDITOR}, .vision-add)`) || !!lightboxId || demo.active()
+const editorOpen = () => !!document.querySelector(`#app :is(${OPEN_EDITOR}, .vision-add)`) || !!lightboxId || demo.active() || planner.active()
 let renderedDay = ''
 
 // Redraw everything except a section someone is typing in.
@@ -1236,6 +1239,76 @@ const demo = createDemo({
     $('idea-text').focus()
   },
 })
+
+/* ---- planning sessions ---- */
+
+function renderPlan() {
+  const plan = currentPlan(store.plans, todayISO())
+  const wins = plan?.wins ?? []
+  $('plan-card').hidden = !wins.length
+  if (!wins.length) return
+  const soon = plan.start > todayISO()
+  paint($('plan-card'), h('div', {class: 'paper stacked'},
+    h('p', {class: 'eyebrow'}, `${soon ? 'Coming up' : 'Already done, once'}: ${plan.label}`),
+    h('ul', {class: 'plan-wins'}, wins.map(win => h('li', {}, win))),
+    button('btn-link', 'Read the plan', event => planner.openPlan(byId(store.plans, plan.id), event.currentTarget))))
+}
+
+const SPAN_DAYS = {week: 7, month: 30, quarter: 91, year: 365}
+
+// What the board already knows about the past span, to jog an honest memory.
+function reviewFacts(span) {
+  const since = isoDay(addDays(today(), -SPAN_DAYS[span]))
+  const finished = [...new Map([...store.tasks.filter(t => t.done), ...store.completedTasks].filter(t => t.doneOn >= since).map(t => [t.title, t])).values()]
+  const reached = store.achieved.filter(a => a.doneOn >= since)
+  const checks = Object.entries(store.habitlog).filter(([date]) => date >= since)
+    .reduce((sum, [, entry]) => sum + store.habits.filter(habit => entry.done?.[habit.id]).length, 0)
+  const some = list => list.slice(0, 5).join(', ') + (list.length > 5 ? `, and ${list.length - 5} more` : '')
+  return [
+    finished.length && `You finished ${plural(finished.length, 'task')}: ${some(finished.map(t => t.title))}.`,
+    reached.length && `You reached ${plural(reached.length, 'goal')}: ${some(reached.map(a => a.text))}.`,
+    checks && `You kept a habit ${plural(checks, 'time')}.`,
+  ].filter(Boolean)
+}
+
+// Save the plan and put the chosen items where that span lives: tasks, quarterly goals or yearly goals.
+function savePlan(plan, chosen) {
+  const undo = [() => removeById(store.plans, plan.id)]
+  return optimistic(() => {
+    store.plans.push(plan)
+    for (const {kind, id, name, text, due} of chosen) {
+      if (plan.horizon === 'week' || plan.horizon === 'month') {
+        if (store.tasks.some(t => !t.done && sameText(t.title, text))) continue
+        const task = {
+          id: uniqueSlug(text, store.tasks), title: text, due, done: false, doneOn: null, doneQuadrant: null, important: true,
+          area: kind === 'area' ? id : 'other', project: '', role: kind === 'role' ? id : '', reason: `Planned for ${plan.label}`, createdAt: plan.createdAt,
+        }
+        store.tasks.push(task)
+        undo.push(() => removeById(store.tasks, task.id))
+      } else if (plan.horizon === 'quarter') {
+        let section = store.quarterlyGoals.find(s => sameText(s.name, name))
+        if (!section) {
+          section = {id: uniqueListId('quarter', store.quarterlyGoals), name, goals: []}
+          store.quarterlyGoals.push(section)
+          const made = section.id
+          undo.push(() => removeById(store.quarterlyGoals, made))
+        }
+        if (section.goals.some(g => sameText(g.text, text))) continue
+        const goal = {id: uniqueListId('qgoal', store.quarterlyGoals.flatMap(s => s.goals)), text, role: kind === 'role' ? id : ''}
+        section.goals.push(goal)
+        const into = section.id
+        undo.push(() => takeQuarterGoal(into, goal.id))
+      } else {
+        const area = kind === 'area' ? id : 'individual'
+        if (goalsOf(store, area).y1.some(g => sameText(g.text, text))) continue
+        editArea(area, goals => goals.y1.push({text}))
+        undo.push(() => editArea(area, goals => { goals.y1 = goals.y1.filter(g => g.text !== text) }))
+      }
+    }
+  }, () => undo.reverse().forEach(back => back()))
+}
+
+const planner = createPlanner({h, today, getStore: () => store, areas: AREAS, goalsOf, reviewFacts, savePlan})
 
 const DOCK = {top: 'header', habits: '[data-fold="habits"]', goals: '[data-fold="quarterly"]', vision: '[data-fold="vision"]'}
 
@@ -1382,6 +1455,7 @@ function wire() {
   mobile.addEventListener('change', applyFolds)
   window.addEventListener('scroll', markDock, {passive: true})
   $('demo-btn').addEventListener('click', event => demo.open(event.currentTarget))
+  for (const id of ['plan-btn', 'plan-dock']) $(id).addEventListener('click', event => planner.open(event.currentTarget))
   document.querySelector('.dock').addEventListener('click', event => {
     const key = event.target.closest('[data-go]')?.dataset.go
     if (key) goTo(key)
@@ -1405,6 +1479,7 @@ function wire() {
   $('signout').addEventListener('click', async () => {
     if (dirty) await queueSave(true)
     await fetch('/api/logout', {method: 'POST', headers: HEADERS}).catch(() => {})
+    planner.forget()
     location.href = '/'
   })
   window.addEventListener('beforeunload', event => {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import test from 'node:test'
 import * as L from '../lib/logic.js'
+import {LENGTHS, currentPlan, planPeriod, primingScript, scriptMinutes} from '../lib/plan.js'
 import {mergeStores} from '../lib/merge.js'
 import {commitStore, createMemoryDriver} from '../lib/store.js'
 
@@ -184,6 +185,7 @@ for (const [key, item] of [
   ['ideas', id => ({id, text: id})],
   ['bucketList', id => ({id, text: id, note: '', done: false, doneOn: null})],
   ['visionBoard', quote],
+  ['plans', id => ({id, horizon: 'week', start: '2026-12-13', end: '2026-12-19', wins: []})],
 ]) {
   test(`${key}: merges both sides, saves, and survives a save that omits it`, async () => {
     const base = {...fixture(), [key]: []}
@@ -256,4 +258,41 @@ test('a store over the size limit is refused', async () => {
   const driver = driverFor(fixture())
   const {sha} = await driver.get()
   await assert.rejects(commitStore(driver, {...fixture(), mission: 'x'.repeat(L.STORE_JSON_MAX)}, sha, NOW), {code: 'too_large'})
+})
+
+test('planning picks the period worth planning', () => {
+  const at = (horizon, iso) => {
+    const {start, end, name, label} = planPeriod(horizon, L.parseDay(iso))
+    return [start, end, name, label]
+  }
+  assert.deepEqual(at('week', '2026-12-27'), ['2026-12-27', '2027-01-02', 'This week', 'Dec 27 – Jan 2'])
+  assert.deepEqual(at('week', '2027-01-01'), ['2026-12-27', '2027-01-02', 'This week', 'Dec 27 – Jan 2'], 'Friday is still this week')
+  assert.deepEqual(at('week', '2027-01-02'), ['2027-01-03', '2027-01-09', 'Next week', 'Jan 3 – Jan 9'], 'Saturday plans the next one')
+  assert.deepEqual(at('month', '2027-02-10'), ['2027-02-01', '2027-02-28', 'This month', 'February 2027'])
+  assert.deepEqual(at('month', '2026-12-27'), ['2027-01-01', '2027-01-31', 'Next month', 'January 2027'])
+  assert.deepEqual(at('quarter', '2027-05-01'), ['2027-04-01', '2027-06-30', 'This quarter', 'Q2 2027'])
+  assert.deepEqual(at('year', '2026-12-27'), ['2027-01-01', '2027-12-31', 'Next year', '2027'])
+  assert.deepEqual(at('year', '2027-06-01'), ['2027-01-01', '2027-12-31', 'This year', '2027'])
+})
+
+test('the plan in view is the shortest one running, else the next to start', () => {
+  const plan = (id, horizon, start, end, createdAt = '1') => ({id, horizon, start, end, createdAt})
+  const plans = [plan('y', 'year', '2027-01-01', '2027-12-31'), plan('w', 'week', '2027-01-03', '2027-01-09'), plan('w2', 'week', '2027-01-03', '2027-01-09', '2')]
+  assert.equal(currentPlan(plans, '2027-01-05').id, 'w2', 'the newest of two')
+  assert.equal(currentPlan(plans, '2027-01-10').id, 'y')
+  assert.equal(currentPlan(plans, '2026-12-30').id, 'w2')
+  assert.equal(currentPlan(plans, '2028-01-01'), null)
+})
+
+test('the priming follows the worksheet and uses your own words', () => {
+  const mine = {identity: ['a finisher', 'I keep promises'], grateful: ['The lake'], people: ['Mom'], wins: ['I ran it', 'I built it', 'I called them'], end: 'Friday'}
+  const script = primingScript(mine)
+  assert.deepEqual([...new Set(script.map(l => l.phase))], ['Arrive', 'Remember', 'Gratitude', 'Prayer', 'Victory', 'Return'])
+  const words = script.map(l => l.text)
+  for (const text of ['I am a finisher', 'I keep promises', 'The lake', 'Mom', 'It is Friday.', 'I ran it', 'I built it', 'I called them']) assert.ok(words.includes(text), text)
+  assert.equal(script.filter(l => l.kind === 'celebrate').length, 3)
+  assert.ok(script.every((l, i) => l.hold > 0 && l.light >= (script[i - 1]?.light ?? 0)), 'the sun only rises')
+  const [short, full, deep] = Object.keys(LENGTHS).map(length => scriptMinutes(primingScript({...mine, length})))
+  assert.ok(short < full && full < deep, `${short} ${full} ${deep}`)
+  assert.ok(primingScript().every(l => l.text), 'it still works when every answer is blank')
 })
