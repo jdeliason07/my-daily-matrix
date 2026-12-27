@@ -1,0 +1,87 @@
+# Daily Matrix
+
+A private Covey / Eisenhower planning board for one person: urgent vs. important tasks, daily habits, ranked priorities, roles, quarterly and life-area goals, a mission statement, accomplished items, a vision board, a bucket list and an ideas scratchpad.
+
+This repository is public and holds only the code. Your board is saved as `store.json` in a **separate private repository**, `my-daily-matrix-data`. The `store.json` here is an empty starting template.
+
+**Never point `GITHUB_REPO` at a public repository.** The app would publish your tasks, goals and mission, and they would stay in its history even after you delete them.
+
+## Put it online
+
+### 1. Create the private data repository
+
+Create a **private** repository named `my-daily-matrix-data`, then add a copy of this repository's `store.json` to its default branch.
+
+### 2. Create a GitHub token
+
+GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens.
+
+- Resource owner: you
+- Repository access: only `my-daily-matrix-data`
+- Permissions: **Contents: Read and write**, nothing else
+
+The server uses the token to save `store.json`. The browser never receives it. Fine-grained tokens expire, so note the date: saving stops until you replace it.
+
+### 3. Choose a password
+
+At least 12 characters. This is what you type to open the board.
+
+### 4. Deploy
+
+Any Node 20+ host works. In Railway's dashboard: New Project → Deploy from GitHub repo → pick this repository (`my-daily-matrix`), add the four variables below under Variables, then Settings → Networking → Generate Domain. Or from a terminal:
+
+```bash
+railway login
+railway init
+railway up
+railway variables set GITHUB_REPO=jdeliason07/my-daily-matrix-data
+railway variables set GITHUB_TOKEN=github_pat_...
+railway variables set APP_PASSWORD='a long password'
+railway variables set TRUST_PROXY=1
+railway domain
+```
+
+The app commits each save to the data repository as "Update store.json". Those commits do not redeploy the app.
+
+If a setting is missing, the page lists what is still needed.
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `GITHUB_REPO` | yes | `owner/repo` of the private data repository |
+| `GITHUB_TOKEN` | yes | Fine-grained token, data repository only, Contents: Read and write |
+| `APP_PASSWORD` | yes, unless GitHub sign-in is configured | 12 or more characters; shorter values count as unset |
+| `TRUST_PROXY` | on Railway | `1`, so the sign-in limit uses the real client address |
+| `SESSION_SECRET` | no | Cookie signing key; derived from the token if unset |
+| `GITHUB_BRANCH` | no | Defaults to the repository's default branch |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | no | GitHub sign-in |
+| `ALLOWED_GITHUB_LOGINS` | no | Comma-separated; defaults to the repository owner |
+| `APP_ORIGIN` | with GitHub sign-in | Public address, e.g. `https://your-app.example.com` |
+| `PORT` | no | Defaults to `8080` |
+| `STORE_MODE`, `ALLOW_INSECURE_LOCAL`, `LOCAL_STORE_PATH` | local only | See "Run it locally" |
+
+**Optional GitHub sign-in.** Create an OAuth app with the callback `https://YOUR-DOMAIN/auth/github/callback`. It asks only for `read:user`, and only logins in `ALLOWED_GITHUB_LOGINS` are accepted. Saves still use `GITHUB_TOKEN`.
+
+## How saving works
+
+Each change sends the whole store plus the SHA of the version it was based on. If the file has moved on, the server does a three-way merge: edits to different fields are combined, and edits to the same field get a 409, after which the page reloads the newer copy. Loading never writes. Open pages check for changes every 15 seconds.
+
+## Rules
+
+- Schema `goals-daily-matrix/1`. Dates and "today" use America/Denver. Weeks start on Sunday.
+- Urgent means overdue or due within 2 days. A task with no date is never urgent.
+- The Q2 target is 65% of finished tasks. Finished tasks show only on the day they were finished.
+- Life areas are Physical, Spiritual, Financial, Relational and Individual, plus Other on tasks.
+- New tasks are not auto-tagged. They start important, in Other, with no role, and the note "Not auto-sorted. Tap ⇅ if it isn't important."
+- Missing Individual goals, `quarterlyGoals`, `ideas` and `bucketList` load empty. A missing `visionBoard` loads the starter tiles; an empty one stays empty.
+- The quarterly heading starts at "Goals for Q1 2027" and advances each quarter. Your sections are not cleared.
+
+## Run it locally
+
+```bash
+npm test
+ALLOW_INSECURE_LOCAL=1 STORE_MODE=local node server.js
+```
+
+Then open http://localhost:8080. This mode has no password and writes the `store.json` on your machine, so do not expose it. It is off when `NODE_ENV=production`.
+
+The browser tests need Node 22 and Chrome; set `CHROME_PATH` if Chrome is not at `/usr/bin/google-chrome`.

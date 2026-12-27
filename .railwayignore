@@ -1,0 +1,5 @@
+store.json
+.git
+test
+node_modules
+.env

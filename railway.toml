@@ -1,0 +1,10 @@
+[build]
+builder = "NIXPACKS"
+# Only code changes redeploy; store.json saves from the app do not.
+watchPatterns = ["server.js", "lib/**", "public/**", "package.json", "package-lock.json", "Dockerfile", "railway.toml"]
+
+[deploy]
+startCommand = "node server.js"
+healthcheckPath = "/api/health"
+healthcheckTimeout = 60
+restartPolicyType = "ON_FAILURE"

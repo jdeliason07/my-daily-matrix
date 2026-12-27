@@ -1,0 +1,542 @@
+{
+  "schema": "goals-daily-matrix/1",
+  "source": "Fictional sample data for tests",
+  "rules": {
+    "urgentDays": 2,
+    "weekStartsOn": "Sunday",
+    "q2Target": 0.65,
+    "quadrant": "urgent = due set and days until due <= 2 (incl. overdue); Q1 urgent+important, Q2 important, Q3 urgent only, Q4 neither. Finished tasks show only on the day finished."
+  },
+  "context": "Sample owner",
+  "mission": "Do the important things first.\n\nLeave room for people.",
+  "priorities": [
+    "Priority 1",
+    "Priority 2",
+    "Priority 3"
+  ],
+  "roles": [
+    {
+      "id": "role-a",
+      "name": "Role A",
+      "items": [
+        "Plan weekend hike",
+        "Sort old photos"
+      ]
+    },
+    {
+      "id": "role-b",
+      "name": "Role B",
+      "items": [
+        "Draft quarterly budget"
+      ]
+    },
+    {
+      "id": "role-c",
+      "name": "Role C",
+      "items": []
+    }
+  ],
+  "habits": [
+    {
+      "id": "reading",
+      "name": "Reading",
+      "role": "role-a",
+      "area": "individual",
+      "priority": "Priority 1"
+    },
+    {
+      "id": "stretching",
+      "name": "Stretching",
+      "role": "",
+      "area": "physical",
+      "priority": ""
+    }
+  ],
+  "habitlog": {
+    "2026-11-25": {
+      "date": "2026-11-25",
+      "done": {
+        "reading": true,
+        "stretching": true
+      }
+    },
+    "2026-11-26": {
+      "date": "2026-11-26",
+      "done": {
+        "reading": true,
+        "stretching": true
+      }
+    },
+    "2026-11-27": {
+      "date": "2026-11-27",
+      "done": {
+        "reading": true,
+        "stretching": true
+      }
+    },
+    "2026-11-28": {
+      "date": "2026-11-28",
+      "done": {
+        "reading": true,
+        "stretching": true
+      }
+    },
+    "2026-11-29": {
+      "date": "2026-11-29",
+      "done": {
+        "reading": true,
+        "stretching": true
+      }
+    },
+    "2026-11-30": {
+      "date": "2026-11-30",
+      "done": {
+        "reading": true,
+        "stretching": true
+      }
+    },
+    "2026-12-01": {
+      "date": "2026-12-01",
+      "done": {
+        "reading": true,
+        "stretching": true
+      }
+    },
+    "2026-12-02": {
+      "date": "2026-12-02",
+      "done": {
+        "reading": true,
+        "stretching": true
+      }
+    },
+    "2026-12-03": {
+      "date": "2026-12-03",
+      "done": {
+        "reading": true,
+        "stretching": true
+      }
+    },
+    "2026-12-04": {
+      "date": "2026-12-04",
+      "done": {
+        "reading": true,
+        "stretching": true
+      }
+    },
+    "2026-12-05": {
+      "date": "2026-12-05",
+      "done": {
+        "reading": true,
+        "stretching": true
+      }
+    },
+    "2026-12-06": {
+      "date": "2026-12-06",
+      "done": {
+        "reading": true,
+        "stretching": true
+      }
+    },
+    "2026-12-07": {
+      "date": "2026-12-07",
+      "done": {
+        "reading": true,
+        "stretching": true
+      }
+    },
+    "2026-12-08": {
+      "date": "2026-12-08",
+      "done": {
+        "reading": true,
+        "stretching": true
+      }
+    },
+    "2026-12-09": {
+      "date": "2026-12-09",
+      "done": {
+        "reading": true,
+        "stretching": true
+      }
+    },
+    "2026-12-10": {
+      "date": "2026-12-10",
+      "done": {
+        "reading": true,
+        "stretching": true
+      }
+    },
+    "2026-12-11": {
+      "date": "2026-12-11",
+      "done": {
+        "reading": true,
+        "stretching": true
+      }
+    },
+    "2026-12-12": {
+      "date": "2026-12-12",
+      "done": {
+        "reading": true,
+        "stretching": true
+      }
+    },
+    "2026-12-13": {
+      "date": "2026-12-13",
+      "done": {
+        "reading": true
+      }
+    },
+    "2026-12-14": {
+      "date": "2026-12-14",
+      "done": {
+        "reading": true,
+        "stretching": true
+      }
+    },
+    "2026-12-15": {
+      "date": "2026-12-15",
+      "done": {
+        "reading": true,
+        "stretching": true
+      }
+    },
+    "2026-12-16": {
+      "date": "2026-12-16",
+      "done": {
+        "stretching": true
+      }
+    }
+  },
+  "habitlogNote": "One entry per day: {date, done: {habitId: true}}.",
+  "tasks": [
+    {
+      "id": "renew-library-card",
+      "title": "Renew library card",
+      "due": "2026-12-13",
+      "important": true,
+      "role": "role-a",
+      "area": "individual",
+      "project": "",
+      "reason": "",
+      "done": false,
+      "doneOn": null,
+      "doneQuadrant": null,
+      "createdAt": "2026-12-10T16:00:00.000Z"
+    },
+    {
+      "id": "confirm-room",
+      "title": "Confirm the meeting room",
+      "due": "2026-12-16",
+      "important": true,
+      "role": "",
+      "area": "other",
+      "project": "Priority 1",
+      "reason": "Needed this week",
+      "done": false,
+      "doneOn": null,
+      "doneQuadrant": null,
+      "createdAt": "2026-12-10T16:00:00.000Z"
+    },
+    {
+      "id": "pack-bag",
+      "title": "Pack a day bag",
+      "due": "2026-12-18",
+      "important": true,
+      "role": "",
+      "area": "physical",
+      "project": "",
+      "reason": "",
+      "done": false,
+      "doneOn": null,
+      "doneQuadrant": null,
+      "createdAt": "2026-12-10T16:00:00.000Z"
+    },
+    {
+      "id": "draft-budget",
+      "title": "Draft quarterly budget",
+      "due": "2026-12-19",
+      "important": true,
+      "role": "role-b",
+      "area": "financial",
+      "project": "Priority 2",
+      "reason": "",
+      "done": false,
+      "doneOn": null,
+      "doneQuadrant": null,
+      "createdAt": "2026-12-10T16:00:00.000Z"
+    },
+    {
+      "id": "plan-hike",
+      "title": "Plan weekend hike",
+      "due": "2026-12-25",
+      "important": true,
+      "role": "role-a",
+      "area": "physical",
+      "project": "",
+      "reason": "",
+      "done": false,
+      "doneOn": null,
+      "doneQuadrant": null,
+      "createdAt": "2026-12-10T16:00:00.000Z"
+    },
+    {
+      "id": "read-manual",
+      "title": "Read the bicycle manual",
+      "due": "",
+      "important": true,
+      "role": "",
+      "area": "other",
+      "project": "",
+      "reason": "",
+      "done": false,
+      "doneOn": null,
+      "doneQuadrant": null,
+      "createdAt": "2026-12-10T16:00:00.000Z"
+    },
+    {
+      "id": "return-parcel",
+      "title": "Return a parcel",
+      "due": "2026-12-17",
+      "important": false,
+      "role": "",
+      "area": "other",
+      "project": "",
+      "reason": "",
+      "done": false,
+      "doneOn": null,
+      "doneQuadrant": null,
+      "createdAt": "2026-12-10T16:00:00.000Z"
+    },
+    {
+      "id": "sort-cables",
+      "title": "Sort spare cables",
+      "due": "",
+      "important": false,
+      "role": "",
+      "area": "other",
+      "project": "",
+      "reason": "",
+      "done": false,
+      "doneOn": null,
+      "doneQuadrant": null,
+      "createdAt": "2026-12-10T16:00:00.000Z"
+    },
+    {
+      "id": "water-plants",
+      "title": "Water the plants",
+      "due": "2026-12-16",
+      "important": true,
+      "role": "",
+      "area": "other",
+      "project": "",
+      "reason": "",
+      "done": true,
+      "doneOn": "2026-12-16",
+      "doneQuadrant": 1,
+      "createdAt": "2026-12-10T16:00:00.000Z"
+    },
+    {
+      "id": "outline-workshop",
+      "title": "Outline a workshop",
+      "due": "2026-12-20",
+      "important": true,
+      "role": "role-b",
+      "area": "other",
+      "project": "Priority 2",
+      "reason": "",
+      "done": true,
+      "doneOn": "2026-12-14",
+      "doneQuadrant": 2,
+      "createdAt": "2026-12-10T16:00:00.000Z"
+    },
+    {
+      "id": "fix-shelf",
+      "title": "Fix the shelf",
+      "due": "2026-12-08",
+      "important": true,
+      "role": "",
+      "area": "other",
+      "project": "",
+      "reason": "",
+      "done": true,
+      "doneOn": "2026-12-07",
+      "doneQuadrant": 2,
+      "createdAt": "2026-12-10T16:00:00.000Z"
+    }
+  ],
+  "completedTasks": [
+    {
+      "title": "Outline a workshop",
+      "doneOn": "2026-12-14",
+      "doneQuadrant": 2
+    },
+    {
+      "title": "Water the plants",
+      "doneOn": "2026-12-16",
+      "doneQuadrant": 1
+    },
+    {
+      "title": "Mail a postcard",
+      "doneOn": "2026-12-15",
+      "doneQuadrant": 3
+    },
+    {
+      "title": "Fix the shelf",
+      "doneOn": "2026-12-07",
+      "doneQuadrant": 2
+    }
+  ],
+  "completedTasksNote": "One entry per finished task: {title, doneOn (ISO), doneQuadrant}.",
+  "q2History": [
+    {
+      "weekOf": "2026-11-22",
+      "finished": 4,
+      "q2": 1,
+      "pct": 0.25
+    },
+    {
+      "weekOf": "2026-11-29",
+      "finished": 5,
+      "q2": 3,
+      "pct": 0.6
+    },
+    {
+      "weekOf": "2026-12-06",
+      "finished": 4,
+      "q2": 2,
+      "pct": 0.5
+    }
+  ],
+  "q2HistoryNote": "Optional weekly aggregates {weekOf, finished, q2, pct} for weeks before individual history existed.",
+  "goals": {
+    "physical": {
+      "y1": [
+        {
+          "text": "Walk 500 miles",
+          "role": "role-a",
+          "priority": ""
+        }
+      ],
+      "y5": [
+        {
+          "text": "Hike a long trail",
+          "role": "",
+          "priority": ""
+        }
+      ],
+      "y30": [
+        {
+          "text": "Still climbing stairs easily",
+          "role": "",
+          "priority": ""
+        }
+      ]
+    },
+    "spiritual": {
+      "y1": [
+        {
+          "text": "Keep a weekly quiet hour",
+          "role": "",
+          "priority": ""
+        }
+      ],
+      "y5": [],
+      "y30": []
+    },
+    "financial": {
+      "y1": [
+        {
+          "text": "Save an emergency fund",
+          "role": "role-b",
+          "priority": "Priority 2"
+        }
+      ],
+      "y5": [
+        {
+          "text": "Own a reliable car",
+          "role": "",
+          "priority": ""
+        }
+      ],
+      "y30": []
+    },
+    "relational": {
+      "y1": [
+        {
+          "text": "Host four dinners",
+          "role": "",
+          "priority": ""
+        }
+      ],
+      "y5": [],
+      "y30": [
+        {
+          "text": "A full table every holiday",
+          "role": "",
+          "priority": ""
+        }
+      ]
+    },
+    "individual": {
+      "y1": [
+        {
+          "text": "Read 24 books",
+          "role": "",
+          "priority": "Priority 1"
+        }
+      ],
+      "y5": [],
+      "y30": []
+    }
+  },
+  "achieved": [
+    {
+      "text": "Finish a short course",
+      "area": "individual",
+      "horizon": "y1",
+      "role": "",
+      "priority": "Priority 1",
+      "doneOn": "2026-11-26"
+    },
+    {
+      "text": "Run a slow 5k",
+      "area": "physical",
+      "horizon": "y1",
+      "role": "",
+      "priority": "",
+      "doneOn": "2026-11-06"
+    }
+  ],
+  "ideas": [
+    {
+      "id": "idea-1",
+      "text": "A shelf for borrowed books",
+      "createdAt": "2026-12-12T18:05:00.000Z",
+      "createdOn": "2026-12-12"
+    }
+  ],
+  "bucketList": [
+    {
+      "id": "bucket-1",
+      "text": "See the northern lights",
+      "note": "Go in winter",
+      "done": false,
+      "doneOn": null,
+      "createdAt": "2026-12-01T18:00:00.000Z"
+    }
+  ],
+  "quarterlyGoals": [
+    {
+      "id": "quarter-1",
+      "name": "Home",
+      "goals": [
+        {
+          "id": "qgoal-1",
+          "text": "Repaint the hallway",
+          "role": "",
+          "priority": ""
+        }
+      ]
+    }
+  ],
+  "updatedAt": "2026-12-16"
+}
