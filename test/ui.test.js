@@ -46,8 +46,8 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     await page.openTask('someday')
     await page.click('.choice', 'Not really')
     await page.has('#q4', 'Someday')
-    await page.has('.card .where', 'Drop')
-    await page.has('.card .why', 'Marked not important by you')
+    await page.has('#sheet .card .where', 'Drop')
+    await page.has('#sheet .card .why', 'Marked not important by you')
     await page.closeTask()
     await page.click('[data-id="later"] input')
     await page.until('struck through', () => document.querySelector('[data-id="later"]').classList.contains('done'))
@@ -304,15 +304,52 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     assert.ok(!after.includes('vision-focus'))
   })
 
-  it('starts dark and remembers light', async t => {
+  it('settings change the color and the light at once, keep them on this device, and touch no data', async t => {
     const page = await open(t)
-    const theme = () => document.documentElement.dataset.theme
-    assert.equal(await page.eval(theme), 'dark')
-    await page.click('[data-theme-toggle]')
-    assert.equal(await page.eval(theme), 'light')
+    const before = JSON.stringify(await page.saved())
+    const look = () => {
+      const paint = q => getComputedStyle(document.querySelector(q)).backgroundColor
+      return [document.documentElement.dataset.theme, document.documentElement.dataset.color, paint('.q[data-q="1"]'), paint('#add .btn'), paint('html'), document.querySelector('meta[name="theme-color"]').content]
+    }
+    assert.deepEqual(await page.eval(look), ['dark', 'orange', 'rgb(240, 83, 26)', 'rgb(240, 83, 26)', 'rgb(22, 22, 21)', '#161615'])
+    await page.click('#settings-btn')
+    assert.equal(await page.eval(() => document.querySelector('#app').inert), true)
+    const fills = []
+    for (const name of ['Orange', 'Yellow', 'Green', 'Blue', 'Plum', 'Titanium']) {
+      await page.click('.swatch', name)
+      await page.has('#color-name', name)
+      assert.deepEqual(await page.eval(() => [...document.querySelectorAll('.swatch[aria-pressed=true]')].map(el => el.title)), [name])
+      await page.until('the panels follow', last => getComputedStyle(document.querySelector('.q[data-q="1"]')).backgroundColor !== last, fills.at(-1) ?? '')
+      fills.push(await page.eval(() => getComputedStyle(document.querySelector('.q[data-q="1"]')).backgroundColor))
+    }
+    assert.equal(new Set(fills).size, 6, 'six different colors')
+    await page.click('.swatch', 'Blue')
+    await page.click('#settings .choice', 'Day')
+    const chosen = ['light', 'blue', 'rgb(33, 82, 224)', 'rgb(33, 82, 224)', 'rgb(230, 228, 221)', '#E6E4DD']
+    await page.until('blue by day', () => getComputedStyle(document.querySelector('.q[data-q="1"]')).backgroundColor === 'rgb(33, 82, 224)' && getComputedStyle(document.querySelector('#add .btn')).backgroundColor === 'rgb(33, 82, 224)')
+    assert.deepEqual(await page.eval(look), chosen)
+    await page.cdp('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Escape', code: 'Escape'})
+    await page.until('closed', () => document.querySelector('#settings').hidden && !document.querySelector('#app').inert)
+    assert.equal(await page.eval(() => document.activeElement.id), 'settings-btn')
     await page.reload()
-    assert.equal(await page.eval(theme), 'light')
-    assert.equal(await page.eval(() => getComputedStyle(document.documentElement).backgroundColor), 'rgb(163, 222, 237)')
+    assert.deepEqual(await page.eval(look), chosen)
+    assert.equal(JSON.stringify(await page.saved()), before, 'the look never touches the board')
+    await page.click('#daynight')
+    assert.equal(await page.eval(() => document.documentElement.dataset.theme), 'dark')
+  })
+
+  it('any day of the week fills its line, and the phone still never scrolls', async t => {
+    for (const day of [0, 1, 2, 3, 4, 5, 6]) {
+      const page = await open(t, {size: PHONE, scripts: [`{const real = Date, jump = ${day} * 864e5; Date = class extends real { constructor(...a) { a.length ? super(...a) : super(real.now() + jump) } static now() { return real.now() + jump } }}`]})
+      await page.eval(() => document.fonts.ready.then(() => new Promise(done => setTimeout(done, 300))))
+      const [word, filled, extra] = await page.eval(() => {
+        const letters = [...document.querySelectorAll('#headline span')]
+        const line = document.querySelector('#headline').getBoundingClientRect()
+        return [letters.map(l => l.textContent).join(''), letters.reduce((sum, l) => sum + l.getBoundingClientRect().width, 0) / line.width, document.documentElement.scrollHeight - innerHeight]
+      })
+      assert.ok(filled > 0.8 && filled < 1.01, `${word} fills ${filled}`)
+      assert.ok(extra <= 0, `${word} makes the page ${extra}px too tall`)
+    }
   })
 
   it('the habit grid is a Sunday to Saturday week you can step back through', async t => {
@@ -448,7 +485,7 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
       await page.settle()
       const before = await task()
       await carry(id, 2)
-      await page.has('.card .note', 'It’s urgent because of its date')
+      await page.has('#sheet .card .note', 'It’s urgent because of its date')
       assert.deepEqual(await task(), before, 'a real deadline is never moved without asking')
       await page.click('.choice', 'No date')
       await page.until('in Schedule', i => !!document.querySelector(`#q2 [data-id="${i}"]`), id)
@@ -459,13 +496,13 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     const page = await open(t)
     const urgent = await page.eval(() => [...document.querySelectorAll('#q1 .task:not(.done)')].map(el => el.dataset.id))
     await page.click('#pick')
-    await page.has('.card .where', 'How about this one?')
-    const title = await page.text('.card h2')
+    await page.has('#sheet .card .where', 'How about this one?')
+    const title = await page.text('#sheet .card h2')
     assert.ok((await page.saved()).tasks.some(x => x.title === title && urgent.includes(x.id)))
-    await page.click('.card .btn', 'Pick another')
-    await page.until('a different one', first => { const h2 = document.querySelector('.card h2'); return h2 && h2.textContent !== first }, title)
-    const next = await page.text('.card h2')
-    await page.click('.card .btn', 'Done')
+    await page.click('#sheet .card .btn', 'Pick another')
+    await page.until('a different one', first => { const h2 = document.querySelector('#sheet .card h2'); return h2 && h2.textContent !== first }, title)
+    const next = await page.text('#sheet .card h2')
+    await page.click('#sheet .card .btn', 'Done')
     await page.has('#undo', `Done: ${next}`)
     await page.settle()
     assert.equal((await page.saved()).tasks.find(x => x.title === next).done, true)
@@ -569,11 +606,12 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
 
       await page.reload()
       assert.equal(await page.eval(() => !!document.querySelector('.slides, .tour')), false, 'it does not come back')
+      await page.click('#settings-btn')
       await page.click('#demo-btn')
       await page.has('.slides', 'Everything rests small. Touch it and it opens.')
       await press('Escape')
       await page.until('closed', () => !document.querySelector('.slides'))
-      assert.equal(await page.eval(() => document.activeElement.id), 'demo-btn')
+      assert.equal(await page.eval(() => document.activeElement.id), 'settings-btn')
     })
   }
 
@@ -701,6 +739,7 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
 
   it('the demo explains an empty board without filling it', async t => {
     const page = await open(t, {store: {...JSON.parse(raw), tasks: [], completedTasks: [], habits: [], habitlog: {}}})
+    await page.click('#settings-btn')
     await page.click('#demo-btn')
     for (let i = 0; i < 4; i++) await page.click('.slides .next')
     for (let i = 0; i < 3; i++) await page.click('.tip .next')

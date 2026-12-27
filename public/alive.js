@@ -1,8 +1,8 @@
 // How things move. Everything rests folded small; touch it and it springs open. All of it stays still
 // for people who ask their device for less motion.
 export const calm = matchMedia('(prefers-reduced-motion: reduce)')
-export const BOUNCE = 'linear(0,.059,.209,.409,.623,.823,.991,1.115,1.193,1.229,1.23,1.205,1.163,1.113,1.064,1.021,.987,.963,.949,.945,.949,.957,.968,.979,.99,.999,1.006,1.011,1.013,1.013,1.011,1.009,1.006,1.004,1)'
-export const SOFT = 'linear(0,.044,.15,.289,.437,.579,.705,.811,.895,.958,1.003,1.031,1.047,1.054,1.054,1.049,1.042,1.034,1.026,1.019,1.013,1.008,1.004,1.001,1)'
+export const BOUNCE = 'linear(0,0.028,0.098,0.193,0.299,0.407,0.511,0.607,0.691,0.765,0.826,0.876,0.917,0.948,0.972,0.989,1.002,1.01,1.015,1.017,1.018,1.018,1.016,1.015,1.013,1.011,1.009,1.007,1.006,1.004,1)'
+export const SOFT = 'linear(0,0.025,0.087,0.171,0.267,0.365,0.46,0.549,0.63,0.702,0.763,0.816,0.86,0.896,0.925,0.947,0.965,0.979,0.989,0.996,1.001,1.005,1.007,1.008,1.008,1.008,1.007,1.007,1.006,1.005,1)'
 
 export const buzz = pattern => { if (!calm.matches && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(pattern) }
 export function move(el, frames, options = {}) {
@@ -60,6 +60,7 @@ export function roll(el, value) {
 
 /* ---------- lettering that stretches toward you ---------- */
 
+const WIDTHS = [62, 125] // how narrow and how wide the lettering goes
 export function stretchy(el) {
   let letters = []
   let base = 100
@@ -69,17 +70,22 @@ export function stretchy(el) {
   const set = (letter, width) => {
     letter.width = width
     letter.el.style.fontStretch = `${width.toFixed(1)}%`
-    letter.el.style.fontWeight = String(Math.round(780 + (width - base) * 1.6))
+    letter.el.style.fontWeight = String(Math.round(640 + Math.max(0, width - base) * 3))
   }
-  // The widest setting at which the whole word still fits its line.
+  // Fill the line: first the size, within reason, then the widest setting that still fits.
   function fit() {
     if (!letters.length) return
     const room = el.clientWidth
-    let [low, high] = [50, 150]
+    const total = () => letters.reduce((sum, l) => sum + l.el.offsetWidth + 0.5, 0) // whole pixels, so allow for rounding; unlike a rect, not fooled by the page's entrance
+    el.style.fontSize = ''
+    for (const l of letters) set(l, 112)
+    const size = parseFloat(getComputedStyle(el).fontSize) * Math.max(0.8, Math.min(1.1, room / (total() || room)))
+    el.style.fontSize = `${size.toFixed(1)}px`
+    let [low, high] = WIDTHS
     for (let i = 0; i < 7; i++) {
       base = (low + high) / 2
       for (const l of letters) set(l, base)
-      if (letters.reduce((sum, l) => sum + l.el.offsetWidth, 0) > room - 2) high = base
+      if (total() > room - 2) high = base
       else low = base
     }
     base = low
@@ -94,7 +100,7 @@ export function stretchy(el) {
     let moving = lift > 0.4
     lift *= 0.965
     letters.forEach((l, i) => {
-      const want = Math.max(50, Math.min(150, base + pull[i] - mean))
+      const want = Math.max(WIDTHS[0], Math.min(WIDTHS[1], base + pull[i] - mean))
       const now = l.width + (want - l.width) * 0.2
       if (Math.abs(want - now) > 0.25) moving = true
       set(l, now)
@@ -118,7 +124,8 @@ export function stretchy(el) {
   addEventListener('pointerup', event => { if (event.pointerType !== 'mouse') leave() })
   document.documentElement.addEventListener('pointerleave', leave)
   new ResizeObserver(() => fit()).observe(el)
-  document.fonts?.addEventListener('loadingdone', fit) // the real letters arrive a moment after the page
+  // The real letters are announced a moment before they are laid out.
+  document.fonts?.addEventListener('loadingdone', () => requestAnimationFrame(() => requestAnimationFrame(fit)))
   return {
     write(word) {
       if (el.getAttribute('aria-label') === word) return
@@ -143,12 +150,11 @@ export function stretchy(el) {
   }
 }
 
-/* ---------- leaves, seeds and light ---------- */
+/* ---------- light ---------- */
 
-const LEAFY = ['#B8E65C', '#FFC83D', '#7CC96A', '#FFF3C4', '#A8DCF0']
-export function createSparks(canvas) {
+export function createLight(canvas) {
   const ctx = canvas.getContext('2d')
-  let bits = []
+  let streaks = []
   let raf = 0
   let last = 0
   const size = () => {
@@ -159,98 +165,65 @@ export function createSparks(canvas) {
   }
   size()
   addEventListener('resize', size)
-  function frame(now) {
-    const dt = Math.min(0.04, (now - last) / 1000 || 0.016)
-    last = now
-    ctx.clearRect(0, 0, innerWidth, innerHeight)
-    bits = bits.filter(b => {
-      b.age += dt
-      if (b.to) { // a mote of light on its way somewhere
-        const t = Math.min(1, b.age / b.life)
-        const e = t * t * (3 - 2 * t)
-        const x = b.x + (b.to[0] - b.x) * e + Math.sin(t * Math.PI) * b.bend
-        const y = b.y + (b.to[1] - b.y) * e - Math.sin(t * Math.PI) * b.rise
-        ctx.globalAlpha = 1
-        ctx.fillStyle = b.color
-        ctx.beginPath()
-        ctx.arc(x, y, b.size * (1.2 - t * 0.6), 0, 7)
-        ctx.fill()
-        if (t < 1) return true
-        b.land?.()
-        return false
-      }
-      b.vy += 620 * dt
-      b.vx *= 1 - 1.4 * dt
-      b.vy *= 1 - 0.9 * dt
-      b.x += (b.vx + Math.sin(b.age * 7 + b.turn) * 46) * dt
-      b.y += b.vy * dt
-      b.angle += b.spin * dt
-      ctx.save()
-      ctx.globalAlpha = Math.max(0, Math.min(1, (b.life - b.age) * 2.5))
-      ctx.translate(b.x, b.y)
-      ctx.rotate(b.angle)
-      ctx.scale(1, Math.cos(b.age * b.flutter) * 0.75 + 0.25)
-      ctx.fillStyle = b.color
+  // One clean line, thin behind and bright in front.
+  function draw({from, to, bend, color, t}) {
+    const at = q => {
+      const e = q * q * (3 - 2 * q)
+      const arch = Math.sin(q * Math.PI)
+      return [from[0] + (to[0] - from[0]) * e + arch * bend, from[1] + (to[1] - from[1]) * e - arch * 60]
+    }
+    const [tail, parts] = [0.34, 26]
+    ctx.strokeStyle = ctx.shadowColor = color
+    for (let i = 0; i < parts; i++) {
+      const near = i / parts
+      ctx.globalAlpha = near ** 1.5
+      ctx.lineWidth = 0.6 + near * 5
       ctx.beginPath()
-      if (b.leaf) {
-        ctx.moveTo(-b.size, 0)
-        ctx.quadraticCurveTo(0, -b.size * 0.95, b.size, 0)
-        ctx.quadraticCurveTo(0, b.size * 0.95, -b.size, 0)
-      } else ctx.arc(0, 0, b.size * 0.5, 0, 7)
-      ctx.fill()
-      ctx.restore()
-      return b.age < b.life && b.y < innerHeight + 40
-    })
-    if (bits.length) raf = requestAnimationFrame(frame)
-    else {
-      raf = 0
-      ctx.clearRect(0, 0, innerWidth, innerHeight)
+      ctx.moveTo(...at(Math.max(0, t - tail + near * tail)))
+      ctx.lineTo(...at(Math.max(0, t - tail + (near + 1 / parts) * tail)))
+      ctx.stroke()
     }
   }
-  const go = () => {
-    if (raf) return
-    last = performance.now()
-    raf = requestAnimationFrame(frame)
+  function frame(now) {
+    const dt = Math.min(0.1, (now - last) / 1000 || 0.016)
+    last = now
+    ctx.clearRect(0, 0, innerWidth, innerHeight)
+    ctx.lineCap = 'round'
+    ctx.shadowBlur = 12
+    streaks = streaks.filter(s => {
+      s.t = Math.min(1, s.t + dt / 0.8)
+      if (s.t < 1) draw(s)
+      else s.land?.()
+      return s.t < 1
+    })
+    raf = streaks.length ? requestAnimationFrame(frame) : 0
   }
   return {
-    burst([x, y], {count = 22, power = 420, colors = LEAFY} = {}) {
-      if (calm.matches) return
-      for (let i = 0; i < count; i++) {
-        const angle = Math.random() * Math.PI * 2
-        const speed = power * (0.35 + Math.random() * 0.75)
-        bits.push({
-          x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - power * 0.55, age: 0, life: 1.1 + Math.random() * 0.9, size: 6 + Math.random() * 9,
-          color: colors[i % colors.length], leaf: i % 3 !== 0, angle: angle, spin: Math.random() * 12 - 6, turn: Math.random() * 6, flutter: 4 + Math.random() * 7,
-        })
-      }
-      go()
-    },
     // Light leaves one place and lands in another.
-    fly([x, y], to, land, count = 7) {
+    fly(from, to, land) {
       if (calm.matches) return land?.()
-      for (let i = 0; i < count; i++) {
-        bits.push({x, y, to, age: -i * 0.045, life: 0.75, size: 9 - i * 0.8, color: LEAFY[i % 2 ? 0 : 1], bend: (Math.random() - 0.5) * 160, rise: 90 + Math.random() * 90, land: i ? null : land})
-      }
-      go()
+      const color = getComputedStyle(document.documentElement).getPropertyValue('--hot-lit')
+      streaks.push({from, to, land, color, t: 0, bend: to[0] > from[0] ? -70 : 70})
+      if (raf) return
+      last = performance.now()
+      raf = requestAnimationFrame(frame)
     },
   }
 }
 
-/* ---------- the ripple a press leaves, on anything you can press ---------- */
+/* ---------- a press goes in, on anything you can press ---------- */
 
 export function pressable() {
   document.addEventListener('pointerdown', event => {
     const el = event.target.closest('button, .press, summary, a.btn')
     if (!el || el.disabled || calm.matches || el.closest('.playing, .guiding')) return
-    const r = el.getBoundingClientRect()
-    if (!r.width || r.width > 700) return
-    const [x, y] = [(event.clientX - r.left) / r.width - 0.5, (event.clientY - r.top) / r.height - 0.5]
-    el.animate([{scale: '1 1', rotate: '0deg'}, {scale: '.9 .86', rotate: `${(x * y * 14).toFixed(1)}deg`}], {duration: 90, easing: 'ease-out', fill: 'forwards', id: 'press'})
+    if (!el.offsetWidth || el.offsetWidth > 700) return
+    el.animate([{scale: '1'}, {scale: '.96'}], {duration: 90, easing: 'ease-out', fill: 'forwards', id: 'press'})
     const up = () => {
       removeEventListener('pointerup', up)
       removeEventListener('pointercancel', up)
       for (const a of el.getAnimations()) if (a.id === 'press') a.cancel()
-      if (el.isConnected) el.animate([{scale: '.9 .86', rotate: `${(x * y * 14).toFixed(1)}deg`}, {scale: '1 1', rotate: '0deg'}], {duration: 620, easing: BOUNCE})
+      if (el.isConnected) el.animate([{scale: '.97'}, {scale: '1'}], {duration: 360, easing: BOUNCE})
     }
     addEventListener('pointerup', up)
     addEventListener('pointercancel', up)

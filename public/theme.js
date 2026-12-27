@@ -1,27 +1,35 @@
-// Runs before first paint so the page never flashes the wrong theme.
-(() => {
-  const KEY = 'daily-matrix-look'
+// The look: a color, and day or night. Runs before first paint so the page never flashes the wrong one.
+// Kept in this browser, so each device can have its own. public/settings.js is where it is chosen.
+window.look = (() => {
+  const CHOICES = {
+    theme: {key: 'daily-matrix-look', all: ['dark', 'light']},
+    color: {key: 'daily-matrix-color', all: ['orange', 'yellow', 'green', 'blue', 'plum', 'titanium']},
+  }
   const root = document.documentElement
-  function readTheme() {
+  const look = {
+    colors: CHOICES.color.all,
+    set(part, value) {
+      if (!CHOICES[part].all.includes(value)) return
+      look[part] = value
+      show()
+      try { localStorage.setItem(CHOICES[part].key, value) } catch {}
+      root.dispatchEvent(new CustomEvent('look', {detail: part}))
+    },
+  }
+  for (const [part, {key, all}] of Object.entries(CHOICES)) {
+    look[part] = all[0]
     try {
-      const stored = localStorage.getItem(KEY)
-      if (stored === 'dark' || stored === 'light') return stored
+      const kept = localStorage.getItem(key)
+      if (all.includes(kept)) look[part] = kept
     } catch {}
-    return 'dark'
   }
-  function applyTheme(theme) {
-    root.setAttribute('data-theme', theme)
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0B2117' : '#A3DEED')
-    document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute('content', theme === 'dark' ? 'black-translucent' : 'default')
-    for (const btn of document.querySelectorAll('[data-theme-toggle]')) btn.setAttribute('aria-label', theme === 'dark' ? 'Switch to day' : 'Switch to night')
+  function show() {
+    const night = look.theme === 'dark'
+    root.dataset.theme = look.theme
+    root.dataset.color = look.color
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', night ? '#161615' : '#E6E4DD')
+    document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute('content', night ? 'black-translucent' : 'default')
   }
-  applyTheme(readTheme())
-  document.addEventListener('DOMContentLoaded', () => applyTheme(readTheme()))
-  document.addEventListener('click', event => {
-    if (!event.target.closest('[data-theme-toggle]')) return
-    const theme = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'
-    applyTheme(theme)
-    root.dispatchEvent(new CustomEvent('daynight', {detail: theme}))
-    try { localStorage.setItem(KEY, theme) } catch {}
-  })
+  show()
+  return look
 })()

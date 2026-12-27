@@ -1,5 +1,4 @@
-// The landscape. createScene is the planning session's slow sunrise. createSky is the home screen's:
-// flat hills and turning rays that answer the pointer, the time of day, and whatever you finish.
+// Two backgrounds. createScene is the planning session's slow sunrise; createSky is the grille behind the home screen.
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
 // One full-screen fragment shader. Returns {gl, at} with its uniforms, or nothing without WebGL.
@@ -47,7 +46,7 @@ float e=1.5/R.y,m=smoothstep(ridge+e,ridge-e,y);
 vec3 far=mix(vec3(.028,.075,.052),vec3(.420,.560,.390),D*(1.-k*.17)),near=vec3(.012,.036,.025);
 vec3 hill=mix(far,near,k/3.);hill+=mix(vec3(0.),vec3(.62,.62,.36),D)*exp(-abs(x)*2.2)*(1.-k/3.2)*.24*lift;
 hill+=mix(vec3(.012,.03,.02),vec3(.34,.42,.28),D)*smoothstep(ridge-.075,ridge-.13,y)*(1.-k/3.4)*.55;c=mix(c,hill,m);}
-c+=(h(gl_FragCoord.xy+fract(T)*61.)-.5)*.022;gl_FragColor=vec4(c,1.);}`
+c+=(h(gl_FragCoord.xy+fract(T)*61.)-.5)*.022;float grey=dot(c,vec3(.30,.59,.11));c=mix(c,grey*mix(vec3(1.,.995,.97),vec3(1.06,1.,.90),D),.92);gl_FragColor=vec4(c,1.);}`
 
 export function createScene(canvas) {
   const {gl, at} = program(canvas, SCENE, ['R', 'T', 'D', 'B', 'G'])
@@ -96,118 +95,118 @@ export function createScene(canvas) {
   }
 }
 
-/* ---------- the home sky ---------- */
+/* ---------- the faceplate behind the home screen ---------- */
 
-// N day, P how much of today is done, K the kick after finishing something, M pointer, S the sun, H horizon height.
-const SKY = `precision highp float;uniform vec2 R,M,S;uniform float T,N,P,K,H;
-float h(float n){return fract(sin(n*127.1)*43758.5453);}
-float hill(float x,float k){return .5*sin(x*(1.1+k*.5)+k*2.3+T*.05*(k+1.))+.28*sin(x*(2.3+k*.4)-k*1.7-T*.03)+.12*sin(x*5.1+k*4.);}
-void main(){vec2 p=gl_FragCoord.xy/R.y,s=S/R.y;float w=R.x/R.y;vec2 m=(M/R.y-vec2(w*.5,.5));
-vec3 top=mix(vec3(.035,.115,.078),vec3(.640,.870,.930),N),low=mix(vec3(.110,.330,.205),vec3(1.,.955,.760),N);
-float y=clamp((p.y-H)/(1.-H),0.,1.);vec3 c=mix(low,top,pow(y,.62));
-vec2 d=p-s;float r=length(d),a=atan(d.y,d.x)/3.14159;
-float n=18.,turn=a*n+T*.10+K*.7;float ray=smoothstep(.47,.53,abs(fract(turn)-.5)*2.);
-float reach=smoothstep(1.35+P*.5+K*.6,.05,r);c=mix(c,mix(vec3(.170,.440,.265),vec3(1.,.985,.880),N),ray*reach*(.30+.28*P+.5*K));
-float halo=exp(-r*(4.6-1.6*P-1.4*K));c+=mix(vec3(.42,.36,.10),vec3(.10,.06,-.06),N)*halo*(.35+.75*P+.9*K);
-for(int i=0;i<3;i++){float k=float(i);float top2=H*(1.06-k*.30)+.030*(1.+.5*k)*hill((p.x-w*.5+m.x*(.02+.03*k))*2.1,k)-m.y*.010*(k+1.);float e=1.4/R.y;
-vec3 g=i==0?mix(vec3(.085,.285,.175),vec3(.560,.800,.420),N):i==1?mix(vec3(.055,.205,.128),vec3(.345,.655,.360),N):mix(vec3(.030,.130,.082),vec3(.170,.455,.280),N);
-g+=mix(vec3(.10,.10,.02),vec3(.05,.05,.0),N)*exp(-abs(p.x-s.x)*(3.2-1.2*K))*(P*.7+K);c=mix(c,g,smoothstep(top2+e,top2-e,p.y));}
-for(int i=0;i<26;i++){float k=float(i),q=h(k+.3);vec2 b=vec2(fract(h(k)+T*.0045*(.4+q)+.02*sin(T*.3+k))*w,H*.55+fract(h(k+7.)+T*.012*(.3+q))*(1.-H*.5));b+=m*(.03+.05*q);
-float o=length(p-b);c+=mix(vec3(.75,.85,.35),vec3(1.,1.,.9),N)*smoothstep(.0045*(.5+q),.0,o)*(.35+.4*sin(T*(.6+q)+k*3.))*(1.-.4*N);}
+// A grille of drilled holes that open wider toward the Plan button, and under a finger or pointer.
+// Finishing something sends a ring of color through them.
+// N day, P how much of today is done, K the ring, S the button, H horizon height, A the color, M the pointer, V how strongly it shows.
+const SKY = `precision highp float;uniform vec2 R,S,M;uniform vec3 A;uniform float N,P,K,H,V;
+void main(){vec2 q=gl_FragCoord.xy,s=S/R.y;
+vec3 base=mix(vec3(.086,.086,.082),vec3(.902,.894,.867),N),ink=mix(vec3(.80,.79,.76),vec3(.105,.103,.098),N);
+float cell=R.y/(R.x>R.y?62.:78.);vec2 g=q/cell;float row=floor(g.y),odd=mod(row,2.)*.5;g.x+=odd;
+vec2 mid=vec2(floor(g.x)+.5-odd,row+.5)*cell/R.y;float d=length(fract(g)-.5),far=length(mid-s);
+float ring=exp(-pow((far-(1.-K)*1.2)*8.,2.))*smoothstep(0.,.15,K);
+float size=(.10+.27*exp(-far*3.4)*(1.+.3*P))*smoothstep(H*2.7,H*.7,mid.y)+ring*.22*smoothstep(H*5.,H,mid.y);
+vec2 m=mid-M/R.y;size+=V*.15*exp(-dot(m,m)*70.);
+float edge=1.2/cell;vec3 c=mix(base,mix(ink,A,ring*.95),smoothstep(size+edge,size-edge,d)*step(.03,size)*mix(.8,.62,N));
 gl_FragColor=vec4(c,1.);}`
 
 export function createSky(canvas) {
-  const {gl, at} = program(canvas, SKY, ['R', 'T', 'N', 'P', 'K', 'H', 'M', 'S'])
-  const state = {day: 0, done: 0, kick: 0, mx: 0.5, my: 0.5}
-  const aim = {day: 0, done: 0, mx: 0.5, my: 0.5}
-  let sun = [0.5, 0.06] // both as fractions of the window, from the bottom left
-  let ground = 0.2
-  let time = Math.random() * 60
-  let last = 0
+  const {gl, at} = program(canvas, SKY, ['R', 'S', 'M', 'A', 'N', 'P', 'K', 'H', 'V'])
+  const state = {day: 0, done: 0, ring: 0, near: 0, x: 0.5, y: 0.5}
+  const aim = {day: 0, done: 0, near: 0, x: 0.5, y: 0.5}
+  const speed = {day: 5, done: 2, near: 7, x: 16, y: 16}
+  let color = [0, 0, 0]
+  let button = [0.5, 0.06] // both as fractions of the window, from the bottom left
+  let horizon = 0.2
   let raf = 0
+  let last = 0
   let still = false
-  let k = 1
-  let pace = 30 // milliseconds between pictures: thirty a second is plenty for a sky, and kinder to a battery
-  let detail = 1
   let born = false
-  let tick = 0
-  let gap = 16
   function draw() {
     if (!gl) return
     const {width, height} = canvas
     gl.uniform2f(at.R, width, height)
-    gl.uniform1f(at.T, time)
+    gl.uniform2f(at.S, button[0] * width, button[1] * height)
+    gl.uniform2f(at.M, state.x * width, state.y * height)
+    gl.uniform3f(at.A, ...color)
     gl.uniform1f(at.N, state.day)
     gl.uniform1f(at.P, state.done)
-    gl.uniform1f(at.K, state.kick)
-    gl.uniform1f(at.H, ground)
-    gl.uniform2f(at.M, state.mx * width, state.my * height)
-    gl.uniform2f(at.S, sun[0] * width, sun[1] * height)
+    gl.uniform1f(at.K, state.ring)
+    gl.uniform1f(at.H, horizon)
+    gl.uniform1f(at.V, state.near)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
   function size() {
-    k = Math.min(devicePixelRatio || 1, 2) * (innerWidth * innerHeight > 1.2e6 ? 0.6 : 0.75) * detail
+    const k = Math.min(devicePixelRatio || 1, 2)
     canvas.width = Math.max(1, Math.round(innerWidth * k))
     canvas.height = Math.max(1, Math.round(innerHeight * k))
     gl?.viewport(0, 0, canvas.width, canvas.height)
     draw()
   }
+  // Runs only while something is on its way somewhere, then stops until the next touch.
   function frame(now) {
-    raf = requestAnimationFrame(frame)
-    gap += (Math.min(400, now - tick) - gap) * 0.06
-    tick = now
-    if (gap > 44 && detail > 0.3) { // too much for this device: a simpler sky, so everything else stays quick
-      detail *= 0.6
-      pace *= 1.7
-      gap = 16
-      size()
-    }
-    if (now - last < pace) return
-    const dt = Math.min(0.08, (now - last) / 1000 || 0)
+    const dt = Math.min(0.08, (now - last) / 1000 || 0.016)
     last = now
-    time += dt
-    const go = (key, speed) => { state[key] += (aim[key] - state[key]) * (1 - Math.exp(-dt * speed)) }
-    go('day', 2.2)
-    go('done', 1.1)
-    go('mx', 3)
-    go('my', 3)
-    state.kick *= Math.exp(-dt * 1.7)
+    let moving = state.ring > 0.004
+    for (const key in aim) {
+      state[key] += (aim[key] - state[key]) * (1 - Math.exp(-dt * speed[key]))
+      if (Math.abs(aim[key] - state[key]) > 0.002) moving = true
+      else state[key] = aim[key]
+    }
+    state.ring *= Math.exp(-dt * 1.7)
+    if (!moving) state.ring = 0
     draw()
+    raf = moving ? requestAnimationFrame(frame) : 0
   }
-  const point = event => {
-    aim.mx = event.clientX / innerWidth
-    aim.my = 1 - event.clientY / innerHeight
-  }
-  function run() {
-    cancelAnimationFrame(raf)
+  function wake() {
     if (calm.matches || still || document.hidden) {
-      Object.assign(state, {day: aim.day, done: aim.done})
-      draw()
-    } else raf = requestAnimationFrame(frame)
+      cancelAnimationFrame(raf)
+      raf = 0
+      Object.assign(state, aim, {ring: 0, near: 0})
+      return draw()
+    }
+    if (raf) return
+    last = performance.now()
+    raf = requestAnimationFrame(frame)
   }
-  size()
   addEventListener('resize', size)
-  addEventListener('pointermove', point, {passive: true})
-  document.addEventListener('visibilitychange', run)
-  calm.addEventListener('change', run)
-  run()
+  addEventListener('pointermove', event => {
+    if (calm.matches || still) return
+    Object.assign(aim, {x: event.clientX / innerWidth, y: 1 - event.clientY / innerHeight, near: 1})
+    wake()
+  }, {passive: true})
+  const leave = () => {
+    aim.near = 0
+    wake()
+  }
+  document.documentElement.addEventListener('pointerleave', leave)
+  addEventListener('pointerup', event => { if (event.pointerType !== 'mouse') leave() })
+  addEventListener('pointercancel', leave)
+  document.addEventListener('visibilitychange', wake)
+  calm.addEventListener('change', wake)
+  size()
   return {
-    set(values) {
-      if (!born) state.day = (values.day ?? 0) * 0.6 // the day is already breaking when the page appears
-      born = true
+    set({color: next, ...values}) {
+      if (next) color = next
       Object.assign(aim, values)
-      if (calm.matches || still) run()
+      if (!born) Object.assign(state, aim)
+      born = true
+      wake()
     },
-    place(x, y, horizon) {
-      sun = [x, y]
-      ground = horizon
-      if (calm.matches || still) draw()
+    place(x, y, height) {
+      button = [x, y]
+      horizon = height
+      draw()
     },
-    kick(amount = 1) { if (!calm.matches) state.kick = Math.min(1.4, state.kick + amount) },
+    kick() {
+      if (!calm.matches) state.ring = 1
+      wake()
+    },
     // Rest while something covers it.
     rest(value) {
       still = value
-      run()
+      wake()
     },
   }
 }

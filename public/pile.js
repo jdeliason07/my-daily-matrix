@@ -3,9 +3,8 @@ import {calm} from '/alive.js'
 
 const GRAVITY = 2300
 const STEP = 1 / 120 // seconds; a slow phone takes more steps per frame, so stones always fall at the same speed
-const HOP = [3200, 6500] // how often one jumps on its own, in milliseconds
 
-export function createPile(host, {sunSize, hops = true}) {
+export function createPile(host, {sunSize}) {
   let bodies = []
   let width = 0
   let height = 0
@@ -15,7 +14,6 @@ export function createPile(host, {sunSize, hops = true}) {
   let owed = 0
   let quiet = 0
   let held = null
-  let visible = true // on screen; if not, nobody hops, but whatever is in the air still lands
   let still = false
 
   // Place with `translate`, so a press or a bounce can scale the stone about its own middle.
@@ -161,17 +159,6 @@ export function createPile(host, {sunSize, hops = true}) {
     addEventListener('pointercancel', drop)
   }
 
-  function hop() {
-    const free = bodies.filter(b => b !== held?.body)
-    if (visible && !still && !document.hidden && free.length && !raf) {
-      const b = free[Math.floor(Math.random() * free.length)]
-      b.vy = -330 - Math.random() * 190
-      b.vx = (Math.random() - 0.5) * 190
-      wake()
-    }
-    setTimeout(hop, HOP[0] + Math.random() * (HOP[1] - HOP[0]))
-  }
-
   return {
     fill(elements) {
       bodies = elements.map(el => ({el, x: 0, y: 0, vx: 0, vy: 0, r: 40, rest: 40, want: 40, tilt: 0, thrown: 0}))
@@ -203,16 +190,9 @@ export function createPile(host, {sunSize, hops = true}) {
         was = width
         wake()
       }).observe(host)
-      new IntersectionObserver(([entry]) => {
-        visible = entry.isIntersecting
-        wake()
-      }).observe(host)
       calm.addEventListener('change', () => (calm.matches ? stand() : wake()))
       if (calm.matches) stand()
-      else {
-        wake()
-        if (hops) setTimeout(hop, 7000)
-      }
+      else wake()
     },
     // Everything jumps: strongest near the middle, where the sun is.
     cheer(force = 1) {

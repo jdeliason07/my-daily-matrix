@@ -139,7 +139,7 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
       assert.deepEqual([look.over, look.wide, look.small, look.nameless], [0, 0, [], 0])
       assert.match(look.text, /About 41–49 minutes, plus setup and entry/)
       assert.ok(look.pressed.includes(weekLabel(WEEK)))
-      assert.equal(look.ink, theme === 'light' ? 'rgb(20, 38, 26)' : 'rgb(255, 255, 255)')
+      assert.equal(look.ink, theme === 'light' ? 'rgb(30, 30, 28)' : 'rgb(255, 255, 255)')
       assert.equal(await page.eval(() => tape.length + said.length), 0, 'silent until you ask')
       await page.click('.launch .pill', 'Hear the voice')
       await page.until('the narrator over the meditation music', () => said.includes('Rest your hands.') && tape.some(x => x.on === 'focus'))

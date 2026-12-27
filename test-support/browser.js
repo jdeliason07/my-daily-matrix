@@ -126,15 +126,15 @@ export async function open(t, {size = DESKTOP, password = '', store = JSON.parse
     },
     async openTask(id) {
       await page.click(`[data-id="${id}"] .tt`)
-      await page.until(`${id} is open`, () => !document.querySelector('#sheet').hidden && !!document.querySelector('.card h2'))
+      await page.until(`${id} is open`, () => !document.querySelector('#sheet').hidden && !!document.querySelector('#sheet .card h2'))
     },
     async closeTask() {
       await page.click('#sheet [aria-label="Close"]')
       await page.until('card closed', () => document.querySelector('#sheet').hidden)
     },
     async signOut() {
+      await page.click('#settings-btn')
       await page.click('#signout')
-      await page.click('#signout.sure')
     },
     fill: (selector, value) => page.eval((s, v) => { document.querySelector(s).value = v }, selector, value),
     submit: selector => page.eval(s => document.querySelector(s).requestSubmit(), selector),

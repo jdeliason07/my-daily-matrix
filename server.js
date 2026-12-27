@@ -33,6 +33,7 @@ const STATIC = {
   '/index.html': ['public/index.html', HTML],
   '/app.js': ['public/app.js', JS],
   '/theme.js': ['public/theme.js', JS],
+  '/settings.js': ['public/settings.js', JS],
   '/tour.js': ['public/tour.js', JS],
   '/plan.js': ['public/plan.js', JS],
   '/alive.js': ['public/alive.js', JS],

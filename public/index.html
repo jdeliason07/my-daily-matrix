@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" data-color="orange">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -11,10 +11,10 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Daily Matrix">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#0B2117">
+<meta name="theme-color" content="#161615">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,100..900&family=Archivo:wdth,wght@62..125,100..900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
 <script src="/theme.js"></script>
 <link rel="stylesheet" href="/app.css">
 </head>
@@ -54,9 +54,8 @@
       <span id="date"></span>
       <div class="status" id="status" role="status"></div>
       <div class="tools">
-        <button type="button" class="ball" id="signout" aria-label="Sign out" title="Sign out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4H6v16h7M10 12h10m-4-4 4 4-4 4"/></svg><span>Sign out?</span></button>
-        <button type="button" class="ball" id="demo-btn" aria-label="Demo: how this works" title="How this works">?</button>
-        <button type="button" class="ball daynight" data-theme-toggle aria-label="Switch to day" title="Day or night"><span class="moon" aria-hidden="true"></span></button>
+        <button type="button" class="ball" id="daynight" title="Day or night"><span class="moon" aria-hidden="true"></span></button>
+        <button type="button" class="ball" id="settings-btn" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h7m6 0h3M4 17h3m6 0h7"/><circle cx="14" cy="7" r="2.500"/><circle cx="10" cy="17" r="2.500"/></svg></button>
       </div>
     </header>
 
@@ -85,7 +84,7 @@
 
     <nav id="ground" aria-label="Everything else">
       <div id="stones"></div>
-      <button type="button" id="plan-btn" class="sun" aria-label="Plan"><span class="corona" aria-hidden="true"></span><b>Plan</b></button>
+      <button type="button" id="plan-btn" class="sun" aria-label="Plan"><span class="corona" aria-hidden="true"><i class="ticks"></i><i class="done"></i></span><b>Plan</b></button>
     </nav>
   </div>
 
@@ -158,6 +157,14 @@
 </main>
 
 <div id="sheet" hidden></div>
+<div id="settings" hidden>
+  <div class="card" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1">
+    <div class="card-top"><h2 id="settings-title">Settings</h2><button type="button" class="ball" id="settings-close" aria-label="Close">✕</button></div>
+    <div class="setting"><h3 id="set-color">Color <span id="color-name"></span></h3><div class="swatches" id="swatches" role="group" aria-labelledby="set-color"></div></div>
+    <div class="setting"><h3 id="set-light">Light</h3><div class="choices" role="group" aria-labelledby="set-light"><button type="button" class="choice" data-theme-set="light">Day</button><button type="button" class="choice" data-theme-set="dark">Night</button></div></div>
+    <div class="setting"><div class="choices"><button type="button" class="btn quiet" id="demo-btn">Show me around</button><button type="button" class="btn quiet" id="signout">Sign out</button></div></div>
+  </div>
+</div>
 <div id="undo" role="status" hidden></div>
 <div class="vision-lightbox" id="lightbox" hidden><div class="vision-dialog" id="lightbox-dialog" role="dialog" aria-modal="true" aria-label="Vision board tile" tabindex="-1"></div></div>
 <canvas id="fx" aria-hidden="true"></canvas>

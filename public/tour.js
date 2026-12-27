@@ -19,7 +19,7 @@ const draw = name => `<svg class="glyph g-${name}" viewBox="0 0 48 48">${GLYPHS[
 const SLIDES = [
   {
     title: 'Everything rests small. Touch it and it opens.',
-    body: 'Your whole life on one screen. Letters stretch, stones roll, and nothing just sits there.',
+    body: 'Your whole life on one screen. Touch something and it answers.',
     art: '<div class="show-word"><span>o</span><span>p</span><span>e</span><span>n</span></div>',
   },
   {
@@ -28,14 +28,14 @@ const SLIDES = [
     art: '<div class="show-four"><i></i><i></i><i></i><i></i></div>',
   },
   {
-    title: 'Habits are plants.',
-    body: 'Tap one today and it grows. Keep a week going and it flowers.',
+    title: 'Seven days close the ring.',
+    body: 'Tap a habit when you keep it. A segment lights for each day in a row.',
     art: `<div class="show-row">${draw('habits')}${draw('habits')}${draw('habits')}</div>`,
   },
   {
-    title: 'Every stone is a door.',
-    body: 'Ideas, goals, roles, vision and more. Throw them around, then tap one to walk in. The sun plans your week.',
-    art: `<div class="show-row stones">${draw('ideas')}${draw('goals')}${draw('vision')}${draw('sun')}</div>`,
+    title: 'Every knob is a door.',
+    body: 'Ideas, goals, roles, vision and more. Throw them around, then tap one to walk in. The big one plans your week.',
+    art: `<div class="show-row stones">${draw('ideas')}${draw('goals')}${draw('vision')}${draw('bucket')}</div>`,
   },
 ]
 
@@ -47,9 +47,9 @@ const STEPS = [
     text: 'Tap the circle when it is done. Tap the words to change its day, role or importance. Hold and drag it to another group.',
     empty: 'Your tasks will appear in these four groups. Tap one to change its day, role or importance, or drag it to another group. Add one to begin.'},
   {at: ['#pick'], title: 'Can’t decide?', text: 'Roll the die. It picks from Do now first, then Schedule.'},
-  {at: ['#today-habits'], title: 'Today’s habits', text: 'Tap to keep one. The number is your streak, and the plant grows with it.'},
-  {at: ['#stones'], title: 'Everything else', text: 'Each stone opens a room: ideas, habits, priorities, roles, goals, your mission, your wins, your vision board and your bucket list.'},
-  {at: ['#plan-btn'], title: 'The sun plans', text: 'Tap it for a guided session for your week, month, quarter or year. It also gets brighter with everything you finish today.'},
+  {at: ['#today-habits'], title: 'Today’s habits', text: 'Tap to keep one. The number is your streak, and the ring fills with it.'},
+  {at: ['#stones'], title: 'Everything else', text: 'Each knob opens a room: ideas, habits, priorities, roles, goals, your mission, your wins, your vision board and your bucket list.'},
+  {at: ['#plan-btn'], title: 'Plan from here', text: 'Tap it for a guided session for your week, month, quarter or year. It also gets brighter with everything you finish today.'},
 ]
 
 export function createDemo({openGroup, closeAll, writeSomething, cover = () => {}}) {
@@ -263,7 +263,7 @@ export function createDemo({openGroup, closeAll, writeSomething, cover = () => {
 
   function finish() {
     const node = el(`<div class="tour done"><div class="veil"></div><div class="tip" role="dialog" aria-modal="true" aria-labelledby="done-title">
-      <h3 id="done-title">You're in. Capture one thing.</h3><p>It can be small. The ? button plays this again.</p>
+      <h3 id="done-title">You're in. Capture one thing.</h3><p>It can be small. Settings plays this again, and changes the colors.</p>
       <div class="row"><button type="button" class="btn quiet skip">Close</button><button type="button" class="btn next">Write it down</button></div></div></div>`)
     mount(node)
     scrollTo({top: 0, behavior: calm.matches ? 'instant' : 'smooth'})

@@ -1,8 +1,9 @@
 import {jsonEq, mergeStores} from '/merge.js'
-import {arrive, buzz, calm, createSparks, keepPlaces, middle, move, pressable, roll, stretchy, SOFT} from '/alive.js'
+import {arrive, buzz, calm, createLight, keepPlaces, middle, move, pressable, roll, stretchy, SOFT} from '/alive.js'
 import {glyph} from '/glyphs.js'
 import {createPile} from '/pile.js'
 import {createSky} from '/scene.js'
+import {createSettings} from '/settings.js'
 import {createDemo} from '/tour.js'
 import {createPlanner} from '/plan.js'
 import {currentPlan} from '/plan-logic.js'
@@ -36,6 +37,14 @@ function h(tag, props = {}, ...children) {
   return el
 }
 
+function drawing(name, box, inside) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', box)
+  svg.setAttribute('class', name)
+  svg.setAttribute('aria-hidden', 'true')
+  svg.innerHTML = inside
+  return svg
+}
 const button = (cls, label, onclick, props = {}) => h('button', {type: 'button', class: cls, onclick, ...props}, label)
 const iconButton = (glyph, label, onclick, props = {}) =>
   button('icon', glyph, onclick, {title: label, 'aria-label': label, ...props})
@@ -276,15 +285,18 @@ function change(edit) {
 /* ---------- the sky, the sun and everything they answer to ---------- */
 
 const sky = createSky($('sky'))
-const sparks = createSparks($('fx'))
+const light = createLight($('fx'))
 const headline = stretchy($('headline'))
 const phone = matchMedia('(max-width: 860px)')
-const daylight = () => sky.set({day: document.documentElement.dataset.theme === 'light' ? 1 : 0})
-document.documentElement.addEventListener('daynight', () => {
-  daylight()
-  sky.kick(0.8)
+const showLook = () => {
+  const color = getComputedStyle(document.documentElement).getPropertyValue('--hot')
+  sky.set({day: window.look.theme === 'light' ? 1 : 0, color: color.match(/\w\w/g).map(part => parseInt(part, 16) / 255)})
+}
+document.documentElement.addEventListener('look', () => {
+  showLook()
+  sky.kick()
 })
-daylight()
+showLook()
 
 // The rays turn around the sun button, wherever the page has put it.
 function placeSun() {
@@ -299,15 +311,12 @@ function placeSun() {
 function celebrate(from, big = false) {
   const sun = $('plan-btn')
   buzz(big ? [20, 40, 20, 40, 60] : 18)
-  sparks.burst(from, {count: big ? 60 : 20, power: big ? 720 : 400})
-  sparks.fly(from, middle(sun), () => {
-    sky.kick(big ? 1.3 : 0.7)
-    move(sun, [{scale: '1'}, {scale: '1.28'}, {scale: '1'}], {duration: 700})
-    pile.cheer(big ? 1.2 : 0.45)
-    if (big) {
-      headline.wave()
-      sparks.burst(middle(sun), {count: 70, power: 900})
-    }
+  light.fly(from, middle(sun), () => {
+    sky.kick()
+    move(sun, [{scale: '1'}, {scale: '1.04'}, {scale: '1'}], {duration: 500})
+    if (!big) return
+    pile.cheer(0.4)
+    headline.wave()
   })
 }
 
@@ -333,8 +342,7 @@ const titles = Object.fromEntries(Object.keys(ROOMS).map(key => {
     const el = event.currentTarget
     buzz(12)
     title.wave()
-    sparks.burst(middle(el), {count: 16, power: 380})
-    move(el, [{rotate: '0deg', scale: '1'}, {rotate: '-20deg', scale: '1.3'}, {rotate: '360deg', scale: '1'}], {duration: 1000})
+    move(el, [{rotate: '0deg'}, {rotate: '360deg'}], {duration: 900})
   }, {'aria-label': `${ROOMS[key]}: say hello`}))
   return [key, title]
 }))
@@ -561,7 +569,9 @@ function renderHeader() {
 
   // The sun rises with what is finished today.
   const finished = store.tasks.filter(t => t.done && t.doneOn === todayISO()).length + store.habits.length - left
-  sky.set({done: finished / Math.max(1, finished + doNow + left)})
+  const done = finished / Math.max(1, finished + doNow + left)
+  sky.set({done})
+  $('plan-btn').style.setProperty('--done', done.toFixed(3))
   renderTrend(day)
 }
 
@@ -642,7 +652,6 @@ async function addIdea() {
   if (!text) return
   input.value = ''
   input.focus()
-  sparks.burst(middle(input), {count: 14, power: 300})
   if (!(await keepIdea(text)) && !input.value) input.value = text
 }
 
@@ -819,7 +828,6 @@ function dropIn(id, q) {
     if ((target.important !== false) !== matters) Object.assign(target, {important: matters, reason: `Marked ${matters ? '' : 'not '}important by you`})
     if (dated) target.due = todayISO()
   })
-  sparks.burst(middle(document.querySelector(`.q[data-q="${q}"]`)), {count: 10, power: 240})
   if (!soon && urgent(byId(store.tasks, id), day)) return openTask(id, null, `It’s urgent because of its date (${dueLabel(due, day)}). When should it be due?`)
   offerUndo(`Moved to ${GROUPS[q]}${dated ? ', due today' : ''}`, () => change(() => Object.assign(byId(store.tasks, id) ?? {}, {due, important, reason})))
 }
@@ -1007,15 +1015,15 @@ async function addSomething() {
   const from = middle(input)
   let saving
   if (kind === 'idea') {
-    sparks.fly(from, middle(stones.ideas), () => move(stones.ideas, [{scale: '1'}, {scale: '1.4'}, {scale: '1'}]))
+    light.fly(from, middle(stones.ideas), () => move(stones.ideas, [{scale: '1'}, {scale: '1.4'}, {scale: '1'}]))
     saving = keepIdea(text)
   } else if (kind === 'someday') {
-    sparks.fly(from, middle(stones.bucket), () => move(stones.bucket, [{scale: '1'}, {scale: '1.4'}, {scale: '1'}]))
+    light.fly(from, middle(stones.bucket), () => move(stones.bucket, [{scale: '1'}, {scale: '1.4'}, {scale: '1'}]))
     saving = keepSomeday(text, '')
   } else {
     const q = quadrant({due, important: true}, today())
     if (group && group !== q) openGroup(q)
-    sparks.fly(from, middle($(`q${q}`)))
+    light.fly(from, middle($(`q${q}`)))
     saving = addTask(text, due)
   }
   if ((await saving) || input.value) return
@@ -1033,22 +1041,11 @@ function toggleHabit(habitId, day) {
   else entry.done[habitId] = true
 }
 
-// A plant that grows with a streak: a seed, then a stem with a leaf for each day, then a flower that keeps opening.
-function plant(days, on) {
-  const tall = days ? Math.min(29, 7 + days * 2.6) : 0
-  const leaves = Array.from({length: Math.min(7, days)}, (_, i) => {
-    const y = 37 - (i + 1) * (tall / (Math.min(7, days) + 0.6))
-    const side = i % 2 ? 1 : -1
-    const size = 5.5 + Math.min(4, days * 0.3) - i * 0.35
-    return `<path class="leaf" style="--i:${i}" d="M20 ${y.toFixed(1)}q${(side * size * 0.4).toFixed(1)} ${(-size).toFixed(1)} ${(side * size * 1.5).toFixed(1)} ${(-size * 0.8).toFixed(1)}q${(-side * size * 0.1).toFixed(1)} ${size.toFixed(1)} ${(-side * size * 1.5).toFixed(1)} ${(size * 0.8).toFixed(1)}z"/>`
-  }).join('')
-  const petals = days >= 7 ? Array.from({length: Math.min(12, 5 + Math.floor((days - 7) / 7))}, (_, i, all) => `<ellipse class="petal" cx="20" cy="${(37 - tall - 4.6).toFixed(1)}" rx="2.300" ry="4.400" transform="rotate(${(360 / Math.min(12, 5 + Math.floor((days - 7) / 7))) * i} 20 ${(37 - tall).toFixed(1)})"/>`).join('') + `<circle class="heart" cx="20" cy="${(37 - tall).toFixed(1)}" r="3"/>` : ''
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  svg.setAttribute('viewBox', '0 0 40 40')
-  svg.setAttribute('class', `plant${on ? ' on' : ''}`)
-  svg.setAttribute('aria-hidden', 'true')
-  svg.innerHTML = `<g class="sway">${tall ? `<path class="stem" d="M20 38q${days % 2 ? 1.5 : -1.5} ${(-tall / 2).toFixed(1)} 0 ${(-tall).toFixed(1)}"/>` : '<path class="stem" d="M20 38v-8"/><path class="leaf" d="M20 31q-7-1-7-7 7 0 7 7z"/><path class="leaf" d="M20 31q0-6 6-6 0 6-6 6z"/>'}${leaves}${petals}</g><ellipse class="soil" cx="20" cy="38" rx="8" ry="2.4"/>` // numbers only
-  return svg
+// A week in seven segments: one lights for each day in a row.
+function gauge(days, on) {
+  const at = turn => `${(20 + 18 * Math.sin(turn * Math.PI * 2)).toFixed(2)} ${(20 - 18 * Math.cos(turn * Math.PI * 2)).toFixed(2)}`
+  const parts = Array.from({length: 7}, (_, i) => `<path class="${i < days ? 'lit' : ''}" d="M${at((i + 0.09) / 7)}A18 18 0 0 1 ${at((i + 0.91) / 7)}"/>`)
+  return drawing(`gauge${on ? ' on' : ''}`, '0 0 40 40', parts.join('')) // numbers only
 }
 
 function tapHabit(habit, iso, el) {
@@ -1064,9 +1061,9 @@ function renderTodayHabits() {
   paint($('today-habits'), store.habits.length ? store.habits.map(habit => {
     const on = !!store.habitlog[iso]?.done?.[habit.id]
     const n = streak(store.habitlog, habit.id, day)
-    return button(`seed${on ? ' on' : ''}`, [h('span', {class: 'pot'}, plant(n, on), n > 1 && h('b', {}, String(n))), h('span', {class: 'name'}, habit.name)],
+    return button(`seed${on ? ' on' : ''}`, [h('span', {class: 'pot'}, gauge(n, on), h('b', {}, String(n))), h('span', {class: 'name'}, habit.name)],
       event => tapHabit(habit, iso, event.currentTarget.firstChild), {'aria-pressed': String(on), 'aria-label': `${habit.name}, today`, 'data-k': `seed:${habit.id}`, 'data-flip': `seed:${habit.id}`})
-  }) : button('seed new', [h('span', {class: 'pot'}, plant(0, false)), h('span', {class: 'name'}, 'Plant a habit')], event => {
+  }) : button('seed new', [h('span', {class: 'pot'}, gauge(0, false)), h('span', {class: 'name'}, 'Add a habit')], event => {
     openRoom('habits', event.currentTarget)
     editSection('habits')
   }))
@@ -1078,7 +1075,7 @@ function renderHabits() {
   const {habits, habitlog} = store
   setCount('habits', habits.length)
   renderTodayHabits()
-  if (!habits.length) return paint($('habits-body'), h('div', {class: 'blank'}, 'Nothing planted yet. Tap Edit and write one habit per line.'))
+  if (!habits.length) return paint($('habits-body'), h('div', {class: 'blank'}, 'No habits yet. Tap Edit and write one habit per line.'))
   const day = today()
   const todayIso = isoDay(day)
   const first = addDays(weekStart(day), -7 * weeksBack)
@@ -1112,7 +1109,7 @@ function renderHabits() {
               tapHabit(habit, iso, event.currentTarget)
             }, {'aria-label': `${habit.name}, ${formatShort(d)}`, 'aria-pressed': String(on), disabled: iso > todayIso, 'data-k': key})
           }),
-          h('div', {class: 'streak'}, plant(n, true), h('span', {}, h('b', {}, String(n)), n === 1 ? ' day' : ' days')))
+          h('div', {class: 'streak'}, gauge(n, true), h('span', {}, h('b', {}, String(n)), n === 1 ? ' day' : ' days')))
       })))
 }
 
@@ -1159,7 +1156,7 @@ function renderRoles() {
         const on = tasks.some(t => !t.done && t.role === role.id && t.title === item)
         return h('li', {}, h('span', {class: 'it'}, item),
           button('btn send', on ? 'On matrix' : 'Send to matrix', event => {
-            sparks.burst(middle(event.currentTarget), {count: 12, power: 260})
+            light.fly(middle(event.currentTarget), middle(stones.roles))
             addTask(item, '', role.id)
           }, {disabled: on, 'aria-label': on ? `${item} is on the matrix` : `Send ${item} to the matrix`}))
       })
@@ -1341,6 +1338,13 @@ function editAreaGoals(area, name, panel) {
 
 let peak = AREAS[0].key // the life area that is open
 
+// The outline of one mountain; its height comes from the page.
+function ridge() {
+  const svg = drawing('ridge', '0 0 100 100', '<path d="M0 100 17 70 23 74 37 33 42 37 51 1 60 25 65 21 79 64 85 60 100 100"/>')
+  svg.setAttribute('preserveAspectRatio', 'none')
+  return svg
+}
+
 function renderGoals() {
   const total = allGoals(store).length
   setCount('goals', total)
@@ -1359,7 +1363,7 @@ function renderGoals() {
         renderGoals()
         arrive($('areas').querySelectorAll('.hz'), {from: 'translateY(70px) scale(.8)', step: 70})
       },
-    }, h('i', {'aria-hidden': 'true'}), h('b', {}, label), h('small', {}, String(count(key)))))),
+    }, h('i', {'aria-hidden': 'true'}, ridge()), h('b', {}, label), h('small', {}, String(count(key)))))),
     h('div', {class: 'area', 'data-area': peak}, h('div', {class: 'bar'}, linksLine({area: peak}), button('btn quiet', 'Edit', () => editAreaGoals(peak, name, panel), {'aria-label': `Edit ${name} goals`})), panel))
 }
 
@@ -1862,7 +1866,7 @@ function showWeek(week) {
   list?.querySelector('h2').focus({preventScroll: true})
   arrive(list?.querySelectorAll('.commit') ?? [], {from: 'translateX(-60px) scale(.8)', step: 90})
   pile.cheer(1)
-  sky.kick(1)
+  sky.kick()
 }
 
 function renderPlan() {
@@ -2040,13 +2044,12 @@ function wire() {
   pressable()
   drawAdd()
   $('plan-btn').addEventListener('click', event => planner.open(event.currentTarget))
-  $('demo-btn').addEventListener('click', event => demo.open(event.currentTarget))
   $('pick').append(glyph('dice'))
   $('pick').addEventListener('click', () => pickOne())
   $('logo').addEventListener('click', event => {
     headline.wave()
     pile.cheer(1)
-    sky.kick(0.8)
+    sky.kick()
     move(event.currentTarget, [{rotate: '0deg'}, {rotate: '360deg'}], {duration: 900})
   })
   for (const el of document.querySelectorAll('.q')) {
@@ -2084,16 +2087,14 @@ function wire() {
     ;(event.shiftKey ? stops.at(-1) : stops[0])?.focus()
   })
 
-  $('signout').addEventListener('click', async event => {
-    const el = event.currentTarget
-    if (!el.classList.contains('sure')) { // the first tap only asks
-      el.classList.add('sure')
-      return setTimeout(() => el.classList.remove('sure'), 3500)
-    }
-    if (dirty) await queueSave(true)
-    await fetch('/api/logout', {method: 'POST', headers: HEADERS}).catch(() => {})
-    planner.forget()
-    location.href = '/'
+  createSettings({
+    openTour: from => demo.open(from),
+    async signOut() {
+      if (dirty) await queueSave(true)
+      await fetch('/api/logout', {method: 'POST', headers: HEADERS}).catch(() => {})
+      planner.forget()
+      location.href = '/'
+    },
   })
   window.addEventListener('beforeunload', event => {
     if (dirty || saving) event.preventDefault()
