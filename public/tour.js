@@ -49,7 +49,7 @@ const STEPS = [
   {at: ['#pick'], title: 'Can’t decide?', text: 'Roll the die. It picks from Do now first, then Schedule.'},
   {at: ['#today-habits'], title: 'Today’s habits', text: 'Tap to keep one. The number is your streak, and the ring fills with it.'},
   {at: ['#stones'], title: 'Everything else', text: 'Each knob opens a room: ideas, habits, priorities, roles, goals, your mission, your wins, your vision board and your bucket list.'},
-  {at: ['#plan-btn'], title: 'Plan from here', text: 'Tap it for a guided session for your week, month, quarter or year. It also gets brighter with everything you finish today.'},
+  {at: ['#plan-btn'], title: 'Plan from here', text: 'Tap it to plan your week, in ten minutes or a full session, or your month, quarter or year. The ring around it fills as you finish today.'},
 ]
 
 export function createDemo({openGroup, closeAll, writeSomething, cover = () => {}}) {

@@ -79,7 +79,7 @@ export function stretchy(el) {
     const total = () => letters.reduce((sum, l) => sum + l.el.offsetWidth + 0.5, 0) // whole pixels, so allow for rounding; unlike a rect, not fooled by the page's entrance
     el.style.fontSize = ''
     for (const l of letters) set(l, 112)
-    const size = parseFloat(getComputedStyle(el).fontSize) * Math.max(0.8, Math.min(1.1, room / (total() || room)))
+    const size = parseFloat(getComputedStyle(el).fontSize) * Math.max(0.8, Math.min(1.15, room / (total() || room)))
     el.style.fontSize = `${size.toFixed(1)}px`
     let [low, high] = WIDTHS
     for (let i = 0; i < 7; i++) {

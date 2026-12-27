@@ -77,7 +77,7 @@ test('planning files are served by name with the right types, and nothing beside
   const script = 'text/javascript; charset=utf-8'
   const clip = Object.values(JSON.parse(await readFile(new URL('../public/voice/lines.json', import.meta.url), 'utf8')))[0].file
   for (const [route, file, type] of [
-    ['/planning-cues.mjs', 'lib/planning-cues.mjs', script], ['/session.js', 'lib/session.js', script], ['/week.js', 'lib/week.js', script],
+    ['/planning-cues.mjs', 'lib/planning-cues.mjs', script], ['/short-plan.js', 'lib/short-plan.js', script], ['/session.js', 'lib/session.js', script], ['/week.js', 'lib/week.js', script],
     ['/weekly.js', 'public/weekly.js', script], ['/sound.js', 'public/sound.js', script],
     ['/audio/energy.mp3', 'public/audio/energy.mp3', 'audio/mpeg'], ['/audio/meditation-pads.mp3', 'public/audio/meditation-pads.mp3', 'audio/mpeg'],
     ['/narration.js', 'lib/narration.js', script], ['/voice/lines.json', 'public/voice/lines.json', 'application/json; charset=utf-8'], [`/voice/${clip}`, `public/voice/${clip}`, 'audio/mpeg'],

@@ -46,6 +46,7 @@ const STATIC = {
   '/week.js': ['lib/week.js', JS],
   '/session.js': ['lib/session.js', JS],
   '/planning-cues.mjs': ['lib/planning-cues.mjs', JS],
+  '/short-plan.js': ['lib/short-plan.js', JS],
   '/narration.js': ['lib/narration.js', JS],
   '/app.css': ['public/app.css', 'text/css; charset=utf-8'],
   '/logic.js': ['lib/logic.js', JS],

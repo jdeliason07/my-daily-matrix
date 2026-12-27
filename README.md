@@ -90,9 +90,13 @@ The first visit on each device plays a short demo, four slides and then a spotli
 
 ### A week
 
-About 41 to 49 minutes, with a journal and pen: thirty seconds of movement, a look back at last week, four memories (gratitude, coincidence, earned success, love), listing your roles, then one action for each of the three to five you underline. It ends with a short briefing and five minutes of rest.
+There are two lengths, chosen on the first screen. It remembers the last one you used.
 
-- The words and timings live only in `lib/planning-cues.mjs`. `lib/session.js` plays them, `lib/week.js` holds the rules, `public/weekly.js` the screens, and `public/sound.js` the music, bell and narrator. `lib/narration.js` lists what the narrator can say.
+**10 minutes**, no paper: a look back at last week, three roles (up to five), a quiet moment to picture one action for each, then write them down and save. More roles take a little longer.
+
+**Full session**, about 41 to 49 minutes, with a journal and pen: thirty seconds of movement, a look back at last week, four memories (gratitude, coincidence, earned success, love), listing your roles, then one action for each of the three to five you underline. It ends with a short briefing and five minutes of rest.
+
+- The words and timings of the full session live only in `lib/planning-cues.mjs`. `lib/short-plan.js` makes the short one from its parts. Both use the same screens and save the same kind of week. `lib/session.js` plays them, `lib/week.js` holds the rules, `public/weekly.js` the screens, and `public/sound.js` the music, bell and narrator. `lib/narration.js` lists what the narrator can say.
 - **What you write on paper stays on paper.** The app asks only for the underlined roles and the actions you want on your board.
 - **Save week** makes one change: any new roles, one important task per role, and the week itself. A planned day is not a due date, so it never makes a task urgent. Linking a task you already have changes nothing about it unless you tick it.
 - Weeks are kept in `store.json` under `weeklyPlans`, keyed by their Sunday, with the wording you chose. If the same week was saved on two devices, the app asks which to keep.

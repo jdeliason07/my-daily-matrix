@@ -216,7 +216,7 @@ input[type=checkbox]:checked::before{scale:1}
 .plan-wins{flex:1;font-weight:600}
 
 /* ---- the ground: stones around the sun ---- */
-#ground{--d:clamp(74px,11vw,92px);--sun-d:clamp(116px,18vw,160px);position:relative;flex:1 0 188px;min-height:188px;margin:0 -14px;color:var(--ink)}
+#ground{--d:clamp(75px,11vw,92px);--sun-d:clamp(116px,18vw,160px);position:relative;flex:1 0 188px;min-height:188px;margin:0 -14px;color:var(--ink)}
 #stones{position:absolute;inset:0}
 .stone{position:absolute;left:0;top:0;width:var(--d);height:var(--d);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:0;border:0;will-change:transform;touch-action:none;--focus:var(--fg);--g:calc(var(--d)*.42);transition:background .2s}
 .stone b{font:760 calc(var(--d)*.155)/1 var(--display);transition:font-stretch .45s var(--bounce)}
@@ -788,8 +788,8 @@ input[type=checkbox]:hover,.gcheck:hover{border-radius:50%;scale:1.08;box-shadow
 @keyframes aim{from{box-shadow:inset 0 0 0 1px var(--edge)}to{box-shadow:inset 0 0 0 1.5px var(--tone)}}
 .stone,.stone[data-room]{border-radius:50%}
 .stone::before{content:"";position:absolute}
-.stone .glyph{--g:calc(var(--d)*.33);--cut:2.200}
-.stone b{font-size:calc(var(--d)*.145)}
+.stone .glyph{--g:calc(var(--d)*.31);--cut:2.200}
+.stone b{font-size:max(13px,var(--d)*.145)}
 .stone:hover b{font-stretch:96%}
 .stone .badge{display:none!important}
 .sun{background:none;box-shadow:none}
@@ -941,7 +941,7 @@ h1,h2,h3{font-weight:640;font-stretch:100%}
 .stone,.stone[data-room]{color:#F5F3EE;background:radial-gradient(closest-side,#262624 0,#1C1C1B 70%,#2D2D2B 86%,#191918 88%,#0E0E0D 100%);box-shadow:0 1px 0 rgba(255,255,255,.28) inset,0 12px 14px -6px rgba(20,18,12,.55),0 3px 4px rgba(20,18,12,.4)}
 .stone:is([data-room=roles],[data-room=habits],[data-room=quarterly],[data-room=accomplished],[data-room=bucket]){color:#151514;background:radial-gradient(closest-side,#FBFAF6 0,#F1EFE9 70%,#fff 86%,#D9D6CD 88%,#C2BFB5 100%)}
 .stone::before{inset:auto;left:50%;top:3.5%;width:2.5px;height:9%;margin-left:-1.25px;border-radius:2px;background:var(--mark,var(--hot-lit));-webkit-mask:none;mask:none;opacity:1}
-.stone b{font-weight:600;font-stretch:90%;letter-spacing:-.01em}
+.stone b{font-weight:640;font-stretch:77%;letter-spacing:-.012em}
 .sun::before{inset:9%;background:var(--dome);box-shadow:0 14px 22px -8px rgba(20,14,8,.6),inset 0 2px 2px rgba(255,255,255,.45)}
 .sun::after{inset:0;background:radial-gradient(closest-side,transparent 0 86%,var(--panel) 87%);box-shadow:0 0 0 1.5px var(--edge),0 12px 20px -10px rgba(0,0,0,.4)}
 .sun b{color:#fff;font-weight:680;font-size:calc(var(--sun-d)*.2);letter-spacing:-.04em}

@@ -918,6 +918,19 @@
 ]
 ]
 },
+"Keep your eyes closed. Move to your next role.":{
+"file":"665555ed21.mp3",
+"cuts":[
+[
+0.05,
+1.45
+],
+[
+1.7,
+3.1
+]
+]
+},
 "Last week is over. Take what you learned from it, and let the rest go.":{
 "file":"df31e3cfc8.mp3",
 "cuts":[
@@ -1305,6 +1318,19 @@
 ]
 ]
 },
+"Open your eyes. Choose the three roles that need your best attention this week.":{
+"file":"d9071f6b93.mp3",
+"cuts":[
+[
+0.05,
+1.04
+],
+[
+1.29,
+4.65
+]
+]
+},
 "Open your eyes. Pick up your pen. List as many roles as you can, one per line.":{
 "file":"6a82b1e551.mp3",
 "cuts":[
@@ -1370,6 +1396,23 @@
 [
 6.25,
 7.5
+]
+]
+},
+"Open your eyes. Write the one action you saw for each role. Start with a verb, and keep it small enough to finish this week.":{
+"file":"1794946bfa.mp3",
+"cuts":[
+[
+0.05,
+1.03
+],
+[
+1.28,
+3.93
+],
+[
+4.18,
+7.77
 ]
 ]
 },
@@ -1710,6 +1753,19 @@
 ]
 ]
 },
+"Sit down somewhere quiet. We’ll be done in about ten minutes.":{
+"file":"9f4a334f39.mp3",
+"cuts":[
+[
+0.05,
+1.69
+],
+[
+1.94,
+4.37
+]
+]
+},
 "Sit up tall. Let your shoulders drop.":{
 "file":"576e0434bf.mp3",
 "cuts":[
@@ -1886,6 +1942,23 @@
 [
 0.05,
 0.66
+]
+]
+},
+"That’s it. Your week is ready. Have a good week.":{
+"file":"504f6a86fa.mp3",
+"cuts":[
+[
+0.05,
+0.69
+],
+[
+0.94,
+2.38
+],
+[
+2.63,
+3.83
 ]
 ]
 },

@@ -5,6 +5,7 @@ import {isoDay, parseDay, sameText} from '/logic.js'
 import {jsonEq} from '/merge.js'
 import {closing, opening, rolePractice} from '/planning-cues.mjs'
 import {createSession} from '/session.js'
+import {shortClosing, shortOpening, shortRoles} from '/short-plan.js'
 import {SAMPLE, narrated} from '/narration.js'
 import {BEDS, createSound} from '/sound.js'
 import {
@@ -31,7 +32,7 @@ const clock = ms => {
 
 export function createWeekly({h, button, today, getStore, saveWeek, host}) {
   const {stage, scene} = host
-  let prefs = {speak: true, voice: 1, music: 0.8, bed: 'pads', timer: true}
+  let prefs = {speak: true, voice: 1, music: 0.8, bed: 'pads', timer: true, length: 'full'}
   let draft = null
   let mode = 'session'
   let session = null
@@ -70,9 +71,18 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
     } else if (!wake || wake.released) wake = await navigator.wakeLock?.request('screen').catch(() => null) ?? null
   }
 
+  const short = () => mode === 'session' && draft?.length === 'short'
+
   /* ---- the player ---- */
-  const partCues = () => narrated(draft.part === 'opening' ? opening(draft.previous, {reviewOpen: draft.reviewOpen})
-    : draft.part === 'roles' ? rolePractice(draft.roles.map(r => r.name)) : closing(draft.brief), {previous: draft.previous})
+  const SCRIPTS = {
+    full: {opening, roles: rolePractice, closing},
+    short: {opening: shortOpening, roles: shortRoles, closing: shortClosing},
+  }
+  function partCues() {
+    const script = SCRIPTS[draft.length ?? 'full'] // a draft from before there was a choice is a full one
+    return narrated(draft.part === 'opening' ? script.opening(draft.previous, {reviewOpen: draft.reviewOpen})
+      : draft.part === 'roles' ? script.roles(draft.roles.map(r => r.name)) : script.closing(draft.brief), {previous: draft.previous})
+  }
 
   // How far through all three parts, for the light and the line at the bottom.
   function progress(view) {
@@ -163,7 +173,7 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
       if (!draft) {
         const {week, review, reviewOpen} = chosen
         draft = {
-          week, review, reviewOpen, previous: savedActions(getStore(), review), base: structuredClone(existing),
+          week, review, reviewOpen, length: prefs.length, previous: savedActions(getStore(), review), base: structuredClone(existing),
           part: 'opening', roles: [], rows: [], defer: {}, stamp: '', saved: false,
         }
       }
@@ -175,15 +185,22 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
       return button('week-pick', [h('b', {}, n ? 'Next week' : 'This week'), h('span', {}, weekLabel(week))], () => {
         launch(n)
         root().querySelector(`[data-k="week-${n}"]`).focus({preventScroll: true})
-      }, {'aria-pressed': String(week === chosen.week), 'data-k': `week-${n}`})
+      }, {'aria-pressed': String(week === chosen.week), 'aria-label': `${n ? 'Next' : 'This'} week, ${weekLabel(week)}`, 'data-k': `week-${n}`})
     })
+    const lengths = [['short', '10 minutes', 'Three roles, one action each'], ['full', 'Full session', '41–49 minutes, with a journal and pen']].map(([key, name, what]) =>
+      button('week-pick', [h('b', {}, name), h('span', {}, what)], event => {
+        prefs.length = key
+        savePrefs()
+        for (const el of lengths) el.setAttribute('aria-pressed', String(el === event.currentTarget))
+      }, {'aria-pressed': String(key === prefs.length), 'aria-label': `${name}: ${what}`, 'data-k': `length-${key}`}))
     const hear = button('pill', 'Hear the voice', sample)
     const where = draft && (draft.saved ? 'Your week is saved. You were resting.' : `You were at ${titleAt(draft)}.`)
     stage(0.05, h('div', {class: 'sheet center launch'},
       h('h1', {}, 'Weekly planning'),
       draft ? h('p', {class: 'ask-text'}, h('b', {}, weekLabel(draft.week)), h('br'), where)
         : h('div', {class: 'week-picks', role: 'group', 'aria-label': 'Week to plan'}, weeks),
-      h('p', {class: 'ask-text'}, draft ? 'Nothing was lost. It picks up right where you stopped.' : 'About 41–49 minutes, plus setup and entry.'),
+      draft ? h('p', {class: 'ask-text'}, 'Nothing was lost. It picks up right where you stopped.')
+        : h('div', {class: 'week-picks lengths', role: 'group', 'aria-label': 'How long'}, lengths),
       !draft && existing && h('p', {class: 'hint'}, 'This week already has a plan. You can ', button('btn-link inline', 'edit it', () => edit(chosen.week)), ' or start again and replace it.'),
       message,
       h('div', {class: 'row mid'}, hear, button('pill', 'Sound', settings)),
@@ -453,7 +470,8 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
       else if (session.answer('roles')) nextPart('roles')
     })
     stage(null, h('div', {class: 'sheet'},
-      h('h1', {}, 'Your underlined roles'), h('p', {class: 'ask-text'}, 'Enter just the ones you underlined, in order.'),
+      h('h1', {}, short() ? 'Choose three roles' : 'Your underlined roles'),
+      h('p', {class: 'ask-text'}, short() ? 'The ones that need your best attention this week. Three is plenty; five is the most.' : 'Enter just the ones you underlined, in order.'),
       list, h('div', {class: 'offers'}, h('p', {class: 'hint'}, 'Your roles in Matrix'), offers),
       h('div', {class: 'row'}, input, button('pill', 'Add', addTyped)), count, error,
       h('div', {class: 'row end'}, done ? h('span') : again(), next)))
@@ -677,7 +695,7 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
 
     rowsBox.append(...draft.rows.map(drawRow))
     stage(null, h('div', {class: 'sheet wide review'},
-      h('p', {class: 'eyebrow'}, weekLabel(draft.week)), h('h1', {}, mode === 'edit' ? 'Edit your week' : 'Give each action a place this week'),
+      h('p', {class: 'eyebrow'}, weekLabel(draft.week)), h('h1', {}, mode === 'edit' ? 'Edit your week' : short() ? 'One action for each role' : 'Give each action a place this week'),
       clash && h('section', {class: 'note-box clash', role: 'alert'}, h('h2', {}, 'This week was also saved somewhere else'),
         h('ul', {}, theirs.items.map(item => h('li', {}, `${item.role}: ${item.action}`))),
         h('div', {class: 'row'}, button('pill', 'Keep that one', () => {
