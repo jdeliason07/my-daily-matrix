@@ -115,6 +115,8 @@ input[type=checkbox]:checked::before{scale:1}
 .logo i:nth-child(3){background:var(--sky);border-radius:12px 4px 12px 12px}
 .logo i:nth-child(4){background:var(--petal);border-radius:4px 12px 12px 12px}
 .status{flex:1;font-size:14px;font-weight:560;color:var(--over)}
+.status.loud{position:fixed;left:12px;right:12px;top:max(8px,env(safe-area-inset-top));z-index:71;width:fit-content;max-width:calc(100vw - 24px);margin:auto;padding:16px 22px;border-radius:30px;background:var(--sun);color:var(--ink);font-size:16px;font-weight:620;box-shadow:0 20px 44px -16px rgba(5,20,12,.7);visibility:visible}
+@media(min-width:861px){#date:has(+.status:not(.loud,:empty)){display:none}}
 .tools{display:flex;gap:8px}
 .tools .ball{--tap:var(--chip);color:var(--chip-ink)}
 #signout{display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:15px;font-stretch:84%;white-space:nowrap}

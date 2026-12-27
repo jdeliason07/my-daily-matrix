@@ -94,6 +94,10 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     await page.until('text returned', () => document.querySelector('#t-title').value === 'Unlucky')
     await page.lacks('#q2', 'Unlucky')
     await page.has('#status', 'Could not save')
+    await page.enter('bucket')
+    const seen = () => { const r = document.querySelector('#status').getBoundingClientRect(); return document.querySelector('#status').checkVisibility({visibilityProperty: true}) && document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2)[0]?.id !== '' && r.top >= 0 && r.width > 200 }
+    await page.until('still told inside a room', seen)
+    await page.click('.home-btn')
     page.state.failing = false
     await page.submit('#add')
     await page.settle()

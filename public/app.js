@@ -123,8 +123,12 @@ function showGate() {
 let statusTimer
 function setStatus(text, clearAfter = 0) {
   clearTimeout(statusTimer)
-  $('status').textContent = text
-  if (clearAfter) statusTimer = setTimeout(() => { $('status').textContent = '' }, clearAfter)
+  const el = $('status')
+  const was = el.textContent
+  el.textContent = text
+  el.classList.toggle('loud', text.length > 12) // more than "Saving…" comes to the front, whatever is open
+  if (text !== was && el.classList.contains('loud')) move(el, [{translate: '0 -180%', scale: '.7'}, {translate: '0 0', scale: '1'}])
+  if (clearAfter) statusTimer = setTimeout(() => setStatus(''), clearAfter)
 }
 
 /* ---------- saving ---------- */
