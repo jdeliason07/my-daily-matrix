@@ -27,7 +27,9 @@ function program(canvas, source, names) {
 
 /* ---------- the planning sunrise ---------- */
 
-const SCENE = `precision highp float;uniform vec2 R;uniform float T,D,B,G;
+// Misty hills under the stars, painted in green. For any other color, C turns the greens into it and leaves
+// the stars and the sunrise alone; V says how much.
+const SCENE = `precision highp float;uniform vec2 R;uniform vec3 C;uniform float T,D,B,G,V;
 float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
 float f(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*n(p);p=p*2.03+vec2(13.7,7.9);a*=.5;}return v;}
@@ -46,10 +48,14 @@ float e=1.5/R.y,m=smoothstep(ridge+e,ridge-e,y);
 vec3 far=mix(vec3(.028,.075,.052),vec3(.420,.560,.390),D*(1.-k*.17)),near=vec3(.012,.036,.025);
 vec3 hill=mix(far,near,k/3.);hill+=mix(vec3(0.),vec3(.62,.62,.36),D)*exp(-abs(x)*2.2)*(1.-k/3.2)*.24*lift;
 hill+=mix(vec3(.012,.03,.02),vec3(.34,.42,.28),D)*smoothstep(ridge-.075,ridge-.13,y)*(1.-k/3.4)*.55;c=mix(c,hill,m);}
-c+=(h(gl_FragCoord.xy+fract(T)*61.)-.5)*.022;float grey=dot(c,vec3(.30,.59,.11));c=mix(c,grey*mix(vec3(1.,.995,.97),vec3(1.06,1.,.90),D),.92);gl_FragColor=vec4(c,1.);}`
+c+=(h(gl_FragCoord.xy+fract(T)*61.)-.5)*.022;float green=clamp((c.g-max(c.r,c.b))/max(c.g,.001)*4.,0.,1.);c.g*=1.-.07*V*(1.-green);c=mix(c,dot(c,vec3(.30,.59,.11))*C,green*V);gl_FragColor=vec4(c,1.);}`
 
 export function createScene(canvas) {
-  const {gl, at} = program(canvas, SCENE, ['R', 'T', 'D', 'B', 'G'])
+  const {gl, at} = program(canvas, SCENE, ['R', 'C', 'T', 'D', 'B', 'G', 'V'])
+  const {color} = document.documentElement.dataset
+  const hot = getComputedStyle(document.documentElement).getPropertyValue('--hot').match(/\w\w/g).map(part => parseInt(part, 16) / 255)
+  const light = 0.3 * hot[0] + 0.59 * hot[1] + 0.11 * hot[2]
+  const tint = hot.map(part => 1 + (part / light - 1) * 0.72) // the color at an even brightness, a little softer
   const state = {light: 0, breath: 0, glow: 0}
   const aim = {light: 0, breath: 0, glow: 0}
   let raf = 0
@@ -58,6 +64,8 @@ export function createScene(canvas) {
   function draw() {
     if (!gl) return
     gl.uniform2f(at.R, canvas.width, canvas.height)
+    gl.uniform3f(at.C, ...tint)
+    gl.uniform1f(at.V, color === 'green' ? 0 : 1)
     gl.uniform1f(at.T, time)
     gl.uniform1f(at.D, state.light)
     gl.uniform1f(at.B, state.breath)

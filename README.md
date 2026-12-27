@@ -66,7 +66,7 @@ The board is a piece of matte hardware: one faceplate, black and white knobs, an
 - **The knobs** at the bottom are doors to everything else: ideas, habits, priorities, roles, goals, mission, wins, vision and bucket list. They can be thrown.
 - **Plan** starts a planning session. Finishing something sends a line of light into it.
 - **The add box** takes a task, an idea or a someday, and outlines the group a task will land in. **The die** picks something to start on. Finishing, moving or removing a task can be undone for a few seconds.
-- **Settings** (top right) has six colors, day or night, the tour and signing out. The look is kept in that browser, so each device can have its own.
+- **Settings** (top right) has six colors, day or night, the tour and signing out. The look is kept in that browser, so each device can have its own. The planning session always shows the hills at night, in your color.
 
 To change or add a color, edit its line at the top of `public/app.css` and the list in `public/theme.js`, then name it in `public/settings.js`. `test/look.test.js` fails if a color can't be read somewhere it is used.
 

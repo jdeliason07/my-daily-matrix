@@ -150,7 +150,6 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
     box.className = 'stage'
     box.replaceChildren(...nodes.flat(Infinity).filter(Boolean))
     box.scrollTop = 0
-    root.classList.toggle('page', !!box.querySelector('.sheet')) // screens to read and fill in follow the light theme
     return box
   }
 
