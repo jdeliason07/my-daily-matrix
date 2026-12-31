@@ -1,6 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
+  "git": {
+    "deploymentEnabled": {
+      "claude/nice-bohr-e3j30u": false
+    }
+  },
   "functions": {
     "api/index.js": {
       "includeFiles": "{public,lib}/**"
