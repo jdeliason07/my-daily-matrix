@@ -44,6 +44,8 @@ const STATIC = {
   '/weekly.js': ['public/weekly.js', JS],
   '/sound.js': ['public/sound.js', JS],
   '/week.js': ['lib/week.js', JS],
+  '/sleep.js': ['lib/sleep.js', JS],
+  '/habits.js': ['public/habits.js', JS],
   '/session.js': ['lib/session.js', JS],
   '/planning-cues.mjs': ['lib/planning-cues.mjs', JS],
   '/short-plan.js': ['lib/short-plan.js', JS],

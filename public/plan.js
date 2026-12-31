@@ -19,7 +19,7 @@ const longDay = iso => day(iso).toLocaleDateString('en-US', {weekday: 'long', mo
 
 /* ---------- the session ---------- */
 
-export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, savePlan, saveWeek, showWeek, cover = () => {}}) {
+export function createPlanner({h, today, dayClock, getStore, areas, goalsOf, reviewFacts, savePlan, saveWeek, showWeek, drawRecap, saveReview, cover = () => {}}) {
   const app = document.getElementById('app')
   let root = null
   let scene
@@ -53,7 +53,7 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
     }
   }
 
-  const weekly = createWeekly({h, button, today, getStore, saveWeek, host: {
+  const weekly = createWeekly({h, button, today, dayClock, getStore, saveWeek, drawRecap, saveReview, host: {
     root: () => root, stage: (...args) => stage(...args), scene: values => scene.set(values), close: () => close(), showWeek,
   }})
   // The meditation music chosen under Sound in weekly planning.
@@ -624,6 +624,9 @@ export function createPlanner({h, today, getStore, areas, goalsOf, reviewFacts, 
       weekly.forget()
     },
     editWeek: (key, from) => open(from, () => weekly.edit(key)),
+    // Last week's count on its own, to correct it or copy its line again.
+    lastWeek: from => open(from, () => weekly.lookBack()),
+    refresh: () => weekly.refresh(),
     // The sign-in ran out. Step aside; the draft stays in this tab.
     suspend: () => close(),
     // After a refresh or a new sign-in, offer to carry on.

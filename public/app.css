@@ -118,6 +118,8 @@ input[type=checkbox]:checked::before{scale:1}
 .add-more>div{overflow:hidden;visibility:hidden;transition:visibility .5s;display:flex;flex-direction:column;gap:8px;padding:0 12px}
 #add:focus-within .add-more>div{visibility:visible;padding:6px 12px 14px}
 #add input[type=date],#sheet input[type=date]{width:auto;min-height:44px;padding:4px 12px;background:var(--tap);font-weight:560}
+#habits-now{flex:none;display:flex;flex-direction:column;gap:8px}
+#tonight-flag:empty{display:none}
 #today-habits{flex:none;min-height:88px;display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;margin:0 -14px;padding:5px 14px 0;touch-action:pan-x pan-y}
 #today-habits::-webkit-scrollbar{display:none}
 .seed{flex:0 0 72px;display:flex;flex-direction:column;align-items:center;gap:5px;padding:0;border:0;background:none;color:var(--fg)}
@@ -238,7 +240,8 @@ input[type=checkbox]:checked::before{scale:1}
   .lead{grid-area:2/1}
   .lead h1{--day:clamp(92px,11.4vw,236px)}
   #add{grid-area:3/1}
-  #today-habits{min-height:116px;grid-area:4/1;margin:0 -8px;padding:8px 8px 0}
+  #habits-now{grid-area:4/1}
+  #today-habits{min-height:116px;margin:0 -8px;padding:8px 8px 0}
   #week-card{grid-area:5/1}
   #plan-card{grid-area:6/1}
   .matrix{grid-area:1/2/8/3;max-height:none}
@@ -258,7 +261,7 @@ input[type=checkbox]:checked::before{scale:1}
 }
 
 /* ---- one task, opened ---- */
-#sheet{position:fixed;inset:0;z-index:50;display:grid;place-items:end center;padding:14px 14px max(14px,env(safe-area-inset-bottom))}
+#sheet,#night{position:fixed;inset:0;z-index:50;display:grid;place-items:end center;padding:14px 14px max(14px,env(safe-area-inset-bottom))}
 .card{width:min(620px,100%);max-height:calc(100dvh - 40px);overflow-y:auto;scrollbar-width:none;display:flex;flex-direction:column;align-items:flex-start;gap:16px;padding:20px 22px 24px;transition:background .45s;outline:0!important}
 .card-top{display:flex;align-items:center;justify-content:space-between;width:100%}
 .where{font:780 19px/1 var(--display);font-stretch:112%}
@@ -273,7 +276,7 @@ input[type=checkbox]:checked::before{scale:1}
 .links-box>.choices:last-child:not(:first-child) .asks{display:none}
 .card .out{margin-top:4px}
 @media(min-width:861px){
-  #sheet{place-items:center}
+  #sheet,#night{place-items:center}
 }
 #undo{position:fixed;left:12px;right:12px;top:max(8px,env(safe-area-inset-top));z-index:70;width:fit-content;margin:auto;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 24px);padding:7px 7px 7px 20px;font-weight:580}
 @media(min-width:861px){
@@ -792,7 +795,7 @@ input[type=checkbox]:hover,.gcheck:hover{border-radius:50%;scale:1.08;box-shadow
 .sun:hover .corona{inset:0}
 .corona i{position:absolute;border-radius:50%}
 .corona .done{transition:--done 1s}
-#sheet{background:rgba(12,12,11,.6)}
+#sheet,#night{background:rgba(12,12,11,.6)}
 .card{color:var(--fg);--field:var(--tap);background:radial-gradient(120% 60% at 0 0,color-mix(in srgb,var(--tone) 24%,transparent),transparent 70%),var(--panel);box-shadow:inset 0 0 0 1px var(--edge-2),0 40px 80px -20px rgba(0,0,0,.8)}
 #sheet[data-q="1"]{--tone:var(--accent)}
 #sheet[data-q="2"]{--tone:var(--accent)}
@@ -969,6 +972,73 @@ h1,h2,h3{font-weight:640;font-stretch:100%}
 .show-four i:nth-child(4){background:#F3F1EC}
 .show-row.stones .glyph{--g:clamp(62px,17vw,108px);padding:clamp(16px,4.5vw,28px);background:#151514;color:#F5F3EE;box-shadow:0 10px 16px -8px rgba(0,0,0,.5)}
 .show-row.stones .glyph:nth-child(even){background:#F3F1EC;color:#151514}
+
+/* ---- habits that are not daily, last night, and last week's count ---- */
+@media(max-width:860px){ /* the groups give up the height this row takes, so the day still fits one screen */
+  #home:has(#week-goals:not([hidden])) .matrix{flex-basis:max(232px,27.5dvh)}
+}
+#week-goals{display:flex;flex-wrap:wrap;gap:8px}
+.goal{flex:1 1 150px;display:flex;align-items:center;gap:10px;min-height:46px;padding:4px 14px 4px 8px;border:0;border-radius:12px;background:var(--panel);color:var(--fg);text-align:left;line-height:1.15}
+.goal .gauge{flex:none;width:30px;height:30px}
+.goal .gauge path{stroke-width:5}
+.goal.on .gauge .lit{stroke:var(--hot)}
+.goal b{font-weight:680}
+.goal span{overflow:hidden;text-overflow:ellipsis;font-weight:560;font-stretch:92%}
+.flag{padding:11px 14px;font-size:15.5px;border-radius:12px;background:var(--hot);color:var(--on-hot);font-weight:600;line-height:1.25}
+.seed.night .name{font-stretch:88%}
+.cell.missed{color:var(--fg);box-shadow:inset 0 0 0 1.5px var(--edge-2)}
+.cell.missed svg{width:18px;stroke-width:2.6}
+.cell.off{background:none;box-shadow:none}
+.cell.off::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--edge-2)}
+.cell.off.on{background:var(--accent)}
+.cell.off.on::before{display:none}
+.night-panel{display:flex;flex-direction:column;gap:8px;margin-top:22px;padding:20px 22px;border-radius:14px;background:var(--panel)}
+.night-count,.night-panel p{line-height:1.35}
+.night-count{display:flex;flex-direction:column;gap:6px;width:100%}
+.big-count{font-size:18px;font-weight:560}
+.big-count b{font:680 30px/1 var(--display);letter-spacing:-.045em}
+.last-week{margin-top:18px}
+#night{--tone:var(--accent)}
+#night .card{width:min(480px,100%)}
+#night .card-top{gap:8px}
+#night .card-top h2{flex:1}
+.hours{display:flex;align-items:center;gap:12px;font-weight:560}
+.hours input{flex:none;width:84px;text-align:center}
+input[aria-invalid=true]{box-shadow:inset 0 0 0 2px var(--accent)!important}
+.habit>.editor{grid-column:1/-1}
+.habit-editor{gap:18px;padding:20px 0 8px}
+.habit-editor .asks{flex:1 0 100%}
+.habit-editor .agree{color:var(--text)}
+:root[data-theme="dark"] .habit-editor{color-scheme:dark}
+.habit-editor .field-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.field{display:flex;flex-direction:column;align-items:flex-start;gap:7px}
+.field>span,.habit-editor .asks{font-size:15px;font-weight:560;color:var(--muted)}
+.field small{font-size:14px;color:var(--muted)}
+.field>input[type=date]{width:auto}
+.week-days .choice{width:44px;padding:0}
+.rules{width:100%}
+.rules li{display:flex;align-items:center;gap:8px;min-height:44px}
+.line-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%}
+.line-row input[type=date],.line-row select{width:auto;flex:none;padding-inline:8px}
+.line-row input.tiny{flex:none;width:68px;text-align:center;padding:12px 6px}
+.habit-editor select{min-height:50px;border:0;border-radius:12px;background:var(--field);color:var(--text);box-shadow:inset 0 0 0 1px var(--edge-2)}
+.habit-editor option{background:var(--panel);color:var(--fg)}
+.recap{padding:8px 22px;border-radius:26px;background:var(--panel);border:1px solid var(--panel-edge);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+.recap .habit{grid-template-columns:repeat(7,minmax(0,1fr));gap:6px 0;padding:14px 0}
+.recap .habit+.habit{border-top:1px solid var(--line)}
+.recap .habit.days{padding:10px 0 0;color:var(--muted)}
+.recap .habit.days>span{display:block}
+.recap .hn{grid-column:1/-1;grid-row:auto;flex-direction:row;align-items:baseline;justify-content:space-between;padding:0;font:450 18px/1.2 var(--display);letter-spacing:0;color:var(--ink)}
+.recap .hn b{flex:none;font-weight:560}
+.recap .short .hn b{color:var(--accent)}
+.recap .gaps{grid-column:1/-1;font-size:15px;color:var(--muted)}
+.recap .cell{color:#151514}
+.recap .cell.missed{color:var(--ink)}
+.recap input[type=text]{justify-self:center;width:min(48px,96%);min-height:44px;padding:4px;text-align:center;font-size:16px}
+.recap .flag{margin:4px 0 14px}
+.look-back .field{align-items:stretch}
+.look-back .field>span{color:var(--text)}
+.look-back .field .row{flex-wrap:wrap}
 
 /* ---- settings ---- */
 #settings{position:fixed;inset:0;z-index:50;display:grid;place-items:end center;padding:14px 14px max(14px,env(safe-area-inset-bottom));background:rgba(12,12,11,.14)}

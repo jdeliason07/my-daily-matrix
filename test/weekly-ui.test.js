@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict'
 import {writeFile} from 'node:fs/promises'
 import {describe, it} from 'node:test'
-import {todayDenver} from '../lib/logic.js'
+import {addDays, isoDay, parseDay, setMark, todayDenver} from '../lib/logic.js'
 import {planningWeek, shiftWeek, weekLabel} from '../lib/week.js'
-import {DESKTOP, PASSWORD, PHONE, inDays, open, raw, skip, useChrome} from '../test-support/browser.js'
+import {DESKTOP, PASSWORD, PHONE, inDays, open, raw, skip, startAt, useChrome} from '../test-support/browser.js'
 
 const {week: WEEK, review: LAST} = planningWeek(todayDenver())
 const NEXT = shiftWeek(WEEK, 1)
@@ -86,6 +86,12 @@ async function launch(page) {
   await page.click('.span b', 'This week')
   await phase(page, 'Weekly planning')
 }
+// Last week's count comes first, whichever length was chosen.
+async function start(page) {
+  await page.click('.launch .btn', 'Start')
+  await phase(page, 'How last week went')
+  await page.click('.look-back .btn', 'Continue')
+}
 async function skipTo(page, title) {
   for (let i = 0; i < 40; i++) {
     if (await page.eval(x => [...document.querySelectorAll('.planner h1')].some(e => e.textContent === x), title)) return
@@ -105,7 +111,7 @@ async function chooseRoles(page, names = Object.keys(ACTIONS)) {
 }
 async function toPlan(page) {
   await launch(page)
-  await page.click('.launch .btn', 'Start')
+  await start(page)
   await phase(page, 'Build up energy')
   await page.click('.player .pill', 'Skip to Get a journal and pen')
   await page.click('.act-row .btn', 'I’m ready')
@@ -150,7 +156,7 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
     const page = await visit(t)
     const before = await page.saved()
     await launch(page)
-    await page.click('.launch .btn', 'Start')
+    await start(page)
     await page.has('.say', 'Stand up. Jump, dance')
     await page.until('energy started', () => window.tape.length === 1)
     const [first] = await page.eval(() => tape)
@@ -251,7 +257,7 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
     assert.equal(await page.eval(chosen), 'Full session')
     await page.click('.week-pick b', '10 minutes')
     assert.equal(await page.eval(chosen), '10 minutes')
-    await page.click('.launch .btn', 'Start')
+    await start(page)
     await phase(page, 'Last week')
     await page.has('.say', 'Alpha')
     await skipTo(page, 'Choose three roles')
@@ -290,7 +296,7 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
     await page.has('.launch', 'already has a plan')
     await page.click('.week-pick b', 'Next week')
     await page.until('next week chosen', x => document.querySelector('.week-pick[aria-pressed=true]').textContent.includes(x), weekLabel(NEXT))
-    await page.click('.launch .btn', 'Start')
+    await start(page)
     await phase(page, 'Build up energy')
     await skipTo(page, 'Get a journal and pen')
     await page.click('.act-row .btn', 'I’m ready')
@@ -304,7 +310,7 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
   it('refreshing in a quiet minute comes back paused at the same second', async t => {
     const page = await visit(t)
     await launch(page)
-    await page.click('.launch .btn', 'Start')
+    await start(page)
     await phase(page, 'Build up energy')
     await skipTo(page, 'Get a journal and pen')
     await page.click('.act-row .btn', 'I’m ready')
@@ -436,7 +442,7 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
     await page.click('.ask .pill', 'End')
 
     await launch(page)
-    await page.click('.launch .btn', 'Start')
+    await start(page)
     await phase(page, 'Build up energy')
     await press(page, 'Escape')
     await page.click('.ask .pill', 'Leave')
@@ -457,7 +463,7 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
     assert.equal(await page.eval(() => document.querySelector('.launch .btn.white').disabled), true, 'the voice is a separate choice')
     await page.click('.launch-note .pill', 'Read it on screen')
     await page.has('.launch-note', 'the words wait on screen')
-    await page.click('.launch .btn', 'Start')
+    await start(page)
     await page.has('.say', 'Stand up.')
     await page.until('the clock runs', () => /^0:2\d$/.test(document.querySelector('.left').textContent))
     assert.equal(await page.eval(() => said.length + tape.length), 0)
@@ -477,7 +483,7 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
     await page.click('.launch .pill', 'Hear the voice')
     await page.until('sample playing', () => said.length > 0)
     await page.eval(() => { window.slowVoice = false })
-    await page.click('.launch .btn', 'Start')
+    await start(page)
     await page.until('straight into the session', () => said.some(x => x === 'Move however feels natural.'))
     assert.equal(await page.eval(() => !!document.querySelector('.paused')), false)
     await skipTo(page, 'Get a journal and pen')
@@ -505,7 +511,7 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
   it('a narrator that stops loading pauses the session and offers a way on', async t => {
     const page = await visit(t)
     await launch(page)
-    await page.click('.launch .btn', 'Start')
+    await start(page)
     await phase(page, 'Build up energy')
     await page.eval(() => { window.noVoice = true }) // what is already here still plays; the rest cannot be fetched
     await skipTo(page, 'Get a journal and pen')
@@ -550,6 +556,112 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
     await page.has('#week-card .commit:nth-child(1) .why', 'Task: Math homework')
   })
 
+  // A made-up board on a Sunday morning, with a few things missing from the week before.
+  const HABITS = [
+    {id: 'stretch', name: 'Stretching', role: '', area: '', priority: ''},
+    {id: 'bed', name: 'In bed on time', noun: 'Nights', schedule: {'2027-05-01': {every: 'day', log: 'next'}},
+      sleep: {deadlines: {'2027-05-01': '22:15'}, goals: {'2027-05-10': {to: '2027-06-08', nights: 20, hours: 8}}}},
+    {id: 'run', name: 'Running', noun: 'Runs', schedule: {'2027-05-01': {every: 'week', times: 3}}},
+  ]
+  const lastWeek = () => {
+    const store = {...fixture(), habits: structuredClone(HABITS), habitlog: {}}
+    const day = n => isoDay(addDays(parseDay('2027-05-16'), n))
+    for (const n of [0, 1, 2, 3, 4]) setMark(store, 'bed', day(n), n !== 3)
+    for (const n of [1, 3]) setMark(store, 'run', day(n), true)
+    for (const n of [0, 1, 2, 3, 4, 5, 6]) setMark(store, 'stretch', day(n), true)
+    return store
+  }
+  const onSunday = {scripts: [startAt('2027-05-23T15:00:00Z')]}
+  const counts = () => [...document.querySelectorAll('.recap .habit[data-habit]')].map(el => [el.dataset.habit, el.querySelector('.hn b').textContent, el.querySelector('.gaps').textContent])
+
+  it('both lengths open with the same count of last week, and correcting it keeps one answer a night', async t => {
+    const seen = []
+    for (const [length, first] of [['10 minutes', 'Last week'], ['Full session', 'Build up energy']]) {
+      const page = await visit(t, {store: lastWeek(), size: length === '10 minutes' ? PHONE : DESKTOP, ...onSunday})
+      await launch(page)
+      await page.click('.week-pick b', length)
+      await page.click('.launch .btn', 'Start')
+      await phase(page, 'How last week went')
+      await page.has('.look-back .eyebrow', weekLabel('2027-05-16'))
+      const before = await page.eval(counts)
+      seen.push(before)
+      assert.deepEqual(before, [['stretch', '7 of 7', 'Nothing missing.'], ['bed', '4 of 7', 'Missed Wed. Not logged Fri, Sat.'], ['run', '2 of 3', '1 short of the goal.']])
+      const line = () => document.querySelector('[aria-label="Text to copy"]').value
+      assert.equal(await page.eval(line), 'Nights 4/7. Runs 2. Win ___. Fixing ___.')
+      assert.equal(await page.eval(() => said.length + tape.length), 0, 'no narration yet')
+      assert.equal(await page.eval(() => { const s = document.querySelector('.stage'); return s.scrollWidth - s.clientWidth }), 0)
+
+      const saturday = '.recap [data-k="bed:2027-05-22"]'
+      for (const now of ['5 of 7', '4 of 7', '4 of 7', '5 of 7']) { // kept, missed, unknown, kept
+        await page.click(saturday)
+        await page.has('.recap [data-habit="bed"] .hn b', now)
+      }
+      await page.click('.recap [data-k="run:2027-05-22"]')
+      await page.has('.recap [data-habit="run"]', 'Goal met.')
+      assert.equal(await page.eval(line), 'Nights 5/7. Runs 3. Win ___. Fixing ___.')
+      await page.settle()
+      const {habitlog} = await page.saved()
+      assert.deepEqual(Object.entries(habitlog).filter(([, e]) => 'bed' in e.done).map(([iso, e]) => [iso.slice(-2), e.done.bed]),
+        [['16', true], ['17', true], ['18', true], ['19', false], ['20', true], ['22', true]])
+      await page.click('.look-back .btn', 'Continue')
+      await phase(page, first)
+    }
+    assert.deepEqual(seen[0], seen[1])
+  })
+
+  it('a win and an if-then plan join the line, which is yours to edit and is only ever copied', async t => {
+    const page = await visit(t, {store: lastWeek(), scripts: [...onSunday.scripts, `window.copied = []; window.sent = []; navigator.clipboard.writeText = async text => { copied.push(text) }
+      { const real = fetch; fetch = (url, o) => { if (o?.method) sent.push(String(url)); return real(url, o) } }`]})
+    const line = () => document.querySelector('[aria-label="Text to copy"]').value
+    const write = (label, text) => page.eval((l, v) => {
+      const el = document.querySelector(`.look-back [aria-label="${l}"]`)
+      el.focus()
+      el.value = v
+      el.dispatchEvent(new Event('input', {bubbles: true}))
+      el.dispatchEvent(new Event('change', {bubbles: true}))
+    }, label, text)
+    await launch(page)
+    await page.click('.launch .btn', 'Start')
+    await phase(page, 'How last week went')
+    await write('One win', 'Finished the draft')
+    await write('Next week’s hardest moment, as an if-then plan', 'If it rains, then I run inside')
+    const own = 'Nights 4/7. Runs 2. Win Finished the draft. Fixing If it rains, then I run inside.'
+    assert.equal(await page.eval(line), own)
+    await page.click('.look-back .pill', 'Copy')
+    await page.has('.look-back', 'Copied.')
+    await write('Text to copy', 'My own words')
+    await page.click('.recap [data-k="bed:2027-05-22"]')
+    await page.has('.recap [data-habit="bed"] .hn b', '5 of 7')
+    assert.equal(await page.eval(line), 'My own words', 'a correction never overwrites what you typed')
+    await page.click('.look-back .pill', 'Copy')
+    await page.click('.look-back .pill', 'Use the numbers again')
+    assert.equal(await page.eval(line), own.replace('4/7', '5/7'))
+    await page.settle()
+    assert.deepEqual(await page.eval(() => [copied, [...new Set(sent)]]), [[own, 'My own words'], ['/api/store']], 'nothing goes anywhere but the board')
+    assert.deepEqual((await page.saved()).weeklyReviews, {'2027-05-16': {win: 'Finished the draft', fix: 'If it rains, then I run inside'}})
+
+    // Refreshing comes back to the same screen. Leaving and opening it from the Habits room shows the same words.
+    await page.reload(() => page.has('.launch', 'You were looking back at last week.'))
+    await page.click('.launch .btn', 'Resume')
+    await phase(page, 'How last week went')
+    await press(page, 'Escape')
+    await page.has('.ask', 'Last week’s corrections are saved.')
+    await page.click('.ask .pill', 'Leave')
+    await page.until('closed', () => !document.querySelector('.planner'))
+    await page.enter('habits')
+    await page.click('[data-k="last-week"]')
+    await phase(page, 'How last week went')
+    assert.equal(await page.eval(line), own.replace('4/7', '5/7'))
+    await write('One win', 'Something newer')
+    await page.click('.look-back .btn', 'Done')
+    await page.until('back in the room', () => !document.querySelector('.planner') && !document.querySelector('.room[data-room="habits"]').hidden)
+    await page.click('.home-btn')
+    await page.click('#plan-btn')
+    await page.click('.launch .btn', 'Resume')
+    await phase(page, 'How last week went')
+    assert.equal(await page.eval(() => document.querySelector('.look-back [aria-label="One win"]').value), 'Something newer', 'an older draft never wins')
+  })
+
   it('works from the keyboard and names everything for a screen reader', async t => {
     const page = await visit(t)
     await launch(page)
@@ -563,7 +675,7 @@ describe('weekly planning in a browser', {skip, concurrency: 4}, () => {
     for (let i = 0; i < 8; i++) await tab()
     assert.deepEqual(stops, [`Next week, ${weekLabel(NEXT)}`, '10 minutes: Three roles, one action each', 'Full session: 41–49 minutes, with a journal and pen',
       'Hear the voice', 'Sound', 'Start', 'Leave planning', `This week, ${weekLabel(WEEK)}`], 'in reading order, and it stays inside')
-    await page.click('.launch .btn', 'Start')
+    await start(page)
     await phase(page, 'Build up energy')
     assert.equal(await page.eval(() => document.activeElement.textContent), 'Pause')
     await press(page, 'ArrowRight')

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {describe, it} from 'node:test'
 import {fileURLToPath} from 'node:url'
 import {denverISODate, quarterlyHeading, todayDenver} from '../lib/logic.js'
-import {DESKTOP, PASSWORD, PHONE, inDays, open, raw, skip, useChrome} from '../test-support/browser.js'
+import {DESKTOP, PASSWORD, PHONE, inDays, open, raw, skip, startAt, useChrome} from '../test-support/browser.js'
 
 const PHOTO = fileURLToPath(new URL('../public/icon-512.png', import.meta.url))
 const ROOMS = ['ideas', 'habits', 'priorities', 'roles', 'quarterly', 'goals', 'mission', 'accomplished', 'vision', 'bucket']
@@ -368,6 +368,167 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     assert.equal((await page.saved()).habitlog[saturday].done.reading, true, 'yesterday can still be filled in on a Sunday')
     await page.click('.week-bar .round', 'Later week')
     assert.deepEqual(await page.eval(row), now)
+  })
+
+  // Fill in one habit's schedule the way a person does: tap its chip, choose, save.
+  const change = (page, label, value) => page.eval((l, v) => {
+    const el = document.querySelector(`.habit-editor [aria-label="${l}"]`)
+    el.value = v
+    for (const kind of ['input', 'change']) el.dispatchEvent(new Event(kind, {bubbles: true}))
+  }, label, value)
+  const choose = (page, group, name) => page.click(`.habit-editor [aria-label="${group}"] button`, name)
+  const openSchedule = async (page, id) => {
+    await page.click(`[data-k="${id}:schedule"]`)
+    await page.until('editor open', () => !!document.querySelector('.habit-editor'))
+  }
+  const saveSchedule = async page => {
+    await page.click('.habit-editor .btn', 'Save')
+    await page.until('editor closed', () => !document.querySelector('.habit-editor'))
+  }
+  const left = page => page.eval(() => document.querySelector('#s-habits b').textContent)
+
+  for (const size of [DESKTOP, PHONE]) {
+    it(`schedules, weekly goals and last night, set up from the app at ${size[0]} px`, async t => {
+      const habits = ['Reading', 'Stretching', 'One call', 'In bed on time'].map((name, i) => ({id: ['reading', 'stretching', 'call', 'bed'][i], name, role: '', area: '', priority: ''}))
+      const page = await open(t, {size, store: {...JSON.parse(raw), habits, habitlog: {'2027-05-21': {date: '2027-05-21', done: {reading: true}}}}, scripts: [startAt('2027-05-22T18:00:00Z')]}) // a Saturday at noon
+      assert.equal(await left(page), '4', 'daily until told otherwise')
+      await page.enter('habits')
+      await openSchedule(page, 'call')
+      await choose(page, 'How often', 'Certain days')
+      await change(page, 'Starting', '2027-05-01')
+      await saveSchedule(page)
+      await page.has('[data-k="call:schedule"]', 'Monday to Friday')
+      assert.equal(await left(page), '3')
+      await openSchedule(page, 'stretching')
+      await change(page, 'Name', 'Long stretch')
+      await change(page, 'Word for counting', 'Stretches')
+      await choose(page, 'How often', 'Some days a week')
+      await choose(page, 'Days a week', '2')
+      await change(page, 'Starting', '2027-05-05')
+      await page.has('.habit-editor', 'beginning with May 2 – May 8')
+      await saveSchedule(page)
+      assert.equal(await left(page), '2')
+      await openSchedule(page, 'bed')
+      await choose(page, 'When you log it', 'Only the next morning')
+      await change(page, 'Starting', '2027-05-10')
+      await page.click('.habit-editor [data-k="edit:sleep"]')
+      await change(page, 'Deadline 1 starts', '2027-05-10')
+      await change(page, 'Deadline 1', '24:00')
+      await page.click('.habit-editor .btn', 'Add a deadline')
+      await change(page, 'Deadline 2 starts', '2027-05-22')
+      await change(page, 'Deadline 2', '22:15')
+      await page.click('.habit-editor .btn', 'Add a goal')
+      await page.click('.habit-editor .btn', 'Save')
+      await page.has('.habit-editor .err', 'Give every goal a first and a last night.')
+      for (const [label, value] of [['starts', '2027-05-10'], ['ends', '2027-06-08']]) await change(page, `Goal 1 ${label}`, value)
+      await change(page, 'Goal 1, nights on time', '99')
+      await page.click('.habit-editor .btn', 'Save')
+      await page.has('.habit-editor .err', 'Aim for 1 to 30.')
+      await change(page, 'Goal 1, nights on time', '20')
+      await saveSchedule(page)
+      await page.settle()
+      const now = await page.saved()
+      assert.deepEqual(now.habits.map(({id, name, noun, schedule, sleep}) => ({id, name, noun, schedule, sleep})), [
+        {id: 'reading', name: 'Reading', noun: undefined, schedule: undefined, sleep: undefined},
+        {id: 'stretching', name: 'Long stretch', noun: 'Stretches', schedule: {'2027-05-05': {every: 'week', times: 2}}, sleep: undefined},
+        {id: 'call', name: 'One call', noun: undefined, schedule: {'2027-05-01': {every: 'days', days: [1, 2, 3, 4, 5]}}, sleep: undefined},
+        {id: 'bed', name: 'In bed on time', noun: undefined, schedule: {'2027-05-10': {every: 'day', log: 'next'}},
+          sleep: {deadlines: {'2027-05-10': '24:00', '2027-05-22': '22:15'}, goals: {'2027-05-10': {to: '2027-06-08', nights: 20, hours: 8}}}},
+      ], 'renaming keeps the id, and an untouched habit gains nothing')
+      assert.equal(await page.eval(() => { const r = document.querySelector('.room[data-room="habits"]'); return r.scrollWidth - r.clientWidth }), 0)
+      await page.click('.home-btn')
+
+      // Tonight is not asked about. Last night is, and either answer settles it.
+      assert.equal(await left(page), '2')
+      await page.has('#week-goals .goal', '0 of 2 stretches')
+      await page.click('#week-goals .goal')
+      await page.has('#week-goals .goal', '1 of 2 stretches')
+      assert.equal(await left(page), '2', 'a weekly goal is never outstanding')
+      await page.click('.seed', 'Reading, today')
+      await page.until('one left', () => document.querySelector('#s-habits b').textContent === '1')
+      await page.click('.seed.night')
+      await page.has('#night .card', 'Friday, May 21')
+      await page.has('#night .card', 'In bed on time, by midnight')
+      await page.click('#night .choice', 'Missed')
+      await page.until('none left', () => document.querySelector('#s-habits b').textContent === '0')
+      await page.eval(() => { const el = document.querySelector('#night .hours input'); el.focus(); el.value = '6:30'; el.dispatchEvent(new Event('change')) })
+      await page.has('#night .night-count', '6.5 hours of sleep on average, from 1 night')
+      await page.has('#night .night-count', '12 of 30 nights are over: 0 on time, 1 missed, 11 not logged.')
+      const small = await page.eval(() => [...document.querySelectorAll('#night button, #night input')].filter(e => e.offsetHeight < 44 || e.offsetWidth < 44).map(e => e.textContent))
+      assert.deepEqual(small, [])
+      await page.click('#night [aria-label="The night before"]')
+      await page.has('#night h2', 'Thursday night')
+      await page.click('#night .choice', 'Missed')
+      await page.cdp('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Escape', code: 'Escape'})
+      await page.until('closed', () => document.querySelector('#night').hidden && !document.querySelector('#app').inert)
+      await page.has('#tonight-flag', '2 nights missed in a row. Lights out by 10:15 PM tonight.')
+      await page.settle()
+      const {habitlog} = await page.saved()
+      assert.deepEqual(habitlog, {
+        '2027-05-20': {date: '2027-05-20', done: {bed: false}}, '2027-05-21': {date: '2027-05-21', done: {reading: true, bed: false}, hours: 6.5},
+        '2027-05-22': {date: '2027-05-22', done: {reading: true, stretching: true}},
+      })
+      assert.equal(await page.eval(() => document.documentElement.scrollWidth), size[0])
+
+      // The grid shows the same answers, and tonight's cell waits for the morning.
+      await page.enter('habits')
+      const cell = iso => page.eval(k => { const el = document.querySelector(`[data-k="bed:${k}"]`); return [el.className, el.disabled] }, iso)
+      assert.deepEqual([await cell('2027-05-21'), await cell('2027-05-22')], [['cell missed', false], ['cell today future', true]])
+      await page.reload()
+      assert.equal(await left(page), '0')
+    })
+  }
+
+  it('leaving a box by tapping something else counts both, and a date can be typed', async t => {
+    const habits = [{id: 'read', name: 'Reading', schedule: {'2027-05-01': {every: 'day', log: 'confirm'}}}, {id: 'bed', name: 'Bedtime', schedule: {'2027-05-01': {every: 'day', log: 'next'}}, sleep: {deadlines: {}, goals: {}}}]
+    const page = await open(t, {store: {...JSON.parse(raw), habits, habitlog: {}}, scripts: [startAt('2027-05-23T15:00:00Z')]})
+    const press = async selector => { // a real press, a moment long, so anything that redraws in between would lose it
+      const [x, y] = await page.eval(s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] }, selector)
+      await page.cdp('Input.dispatchMouseEvent', {type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1})
+      await new Promise(resolve => setTimeout(resolve, 80))
+      await page.cdp('Input.dispatchMouseEvent', {type: 'mouseReleased', x, y, button: 'left', clickCount: 1})
+    }
+    const type = async text => { for (const key of text) await page.cdp('Input.dispatchKeyEvent', {type: 'char', text: key}) }
+    const settled = () => page.until('nothing is moving', () => !document.getAnimations().some(a => !a.animationName && a.playState === 'running' && a.effect.target?.closest?.('#night, .planner')))
+    await page.click('.seed.night')
+    await settled()
+    await press('#night .hours input')
+    await type('7.5')
+    await press('[data-k="night:bed:true"]')
+    await page.until('the tap counted', () => document.querySelector('[data-k="night:bed:true"]').getAttribute('aria-pressed') === 'true')
+    await press('[data-k="night:done"]')
+    await page.until('closed', () => document.querySelector('#night').hidden)
+
+    await page.enter('habits')
+    await page.click('[data-k="last-week"]')
+    await page.has('.planner h1', 'How last week went')
+    await page.eval(() => Promise.all(document.querySelector('.look-back').getAnimations().map(a => a.finished)))
+    await page.eval(() => document.querySelector('[data-k="recap:2027-05-21"]').scrollIntoView({block: 'center'}))
+    await press('[data-k="recap:2027-05-21"]')
+    await type('8')
+    await press('[data-k="bed:2027-05-21"]')
+    await page.has('.recap [data-habit="bed"] .hn b', '2 of 7')
+    await page.has('.recap', '7.8 average')
+    await page.click('.look-back .btn', 'Done')
+    await page.settle()
+    const {habitlog} = await page.saved()
+    assert.deepEqual([habitlog['2027-05-22'], habitlog['2027-05-21']], [{date: '2027-05-22', done: {bed: true}, hours: 7.5}, {date: '2027-05-21', done: {bed: true}, hours: 8}])
+
+    await openSchedule(page, 'read')
+    await page.has('.habit-editor .rules', 'From May 1, 2027: every day, asked again next morning')
+    await choose(page, 'How often', 'Some days a week')
+    await page.eval(() => document.querySelector('.habit-editor [aria-label="Starting"]').focus())
+    await type('06092027')
+    assert.equal(await page.eval(() => document.querySelector('.habit-editor [aria-label="Starting"]').value), '2027-06-09')
+    await page.has('.habit-editor', 'beginning with Jun 6 – Jun 12')
+  })
+
+  it('the board still fits a phone with weekly goals and a morning check on it', async t => {
+    const habits = [{id: 'read', name: 'Reading'}, {id: 'bed', name: 'Bedtime', schedule: {'2027-05-01': {every: 'day', log: 'next'}}, sleep: {deadlines: {}, goals: {}}}, {id: 'run', name: 'Running', schedule: {'2027-05-01': {every: 'week', times: 3}}}]
+    const page = await open(t, {size: PHONE, store: {...JSON.parse(raw), habits, habitlog: {}}, scripts: [startAt('2027-05-22T18:00:00Z')]})
+    assert.equal(await page.eval(() => document.documentElement.scrollHeight <= innerHeight), true)
+    const small = await page.eval(() => [...document.querySelectorAll('#habits-now button')].filter(e => e.offsetWidth < 44 || e.offsetHeight < 44).map(e => e.textContent))
+    assert.deepEqual(small, [])
   })
 
   it('a task card links, unlinks and removes, and removing can be undone', async t => {

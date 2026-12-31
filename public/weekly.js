@@ -1,6 +1,7 @@
 // Weekly planning: the launch view, the guided session, choosing roles, and the plan itself.
 // The words and timings come from planning-cues.mjs, the player from session.js, the rules from week.js.
-// Nothing reaches the board until Save week. Until then the draft lives in this tab.
+// The plan reaches the board with Save week. Until then the draft lives in this tab. Last week's count comes before
+// the guided part of both lengths, and corrections there are saved as you make them.
 import {isoDay, parseDay, sameText} from '/logic.js'
 import {jsonEq} from '/merge.js'
 import {closing, opening, rolePractice} from '/planning-cues.mjs'
@@ -9,8 +10,8 @@ import {shortClosing, shortOpening, shortRoles} from '/short-plan.js'
 import {SAMPLE, narrated} from '/narration.js'
 import {BEDS, createSound} from '/sound.js'
 import {
-  HORIZONS, MAX_ROLES, briefing, checkRoles, checkWeek, dueThatWeek, planningWeek, replacedItems, rowsFor, rowsFromRecord,
-  savedActions, similarTask, weekDates, weekEnd, weekLabel, weekRecord,
+  HORIZONS, MAX_ROLES, briefing, checkRoles, checkWeek, dueThatWeek, lastFullWeek, planningWeek, recapText, replacedItems, rowsFor, rowsFromRecord,
+  savedActions, similarTask, weekDates, weekEnd, weekLabel, weekRecap, weekRecord,
 } from '/week.js'
 
 const KEYS = {session: 'daily-matrix-week-draft', edit: 'daily-matrix-week-edit'}
@@ -30,7 +31,7 @@ const clock = ms => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
-export function createWeekly({h, button, today, getStore, saveWeek, host}) {
+export function createWeekly({h, button, today, dayClock, getStore, saveWeek, drawRecap, saveReview, host}) {
   const {stage, scene} = host
   let prefs = {speak: true, voice: 1, music: 0.8, bed: 'pads', timer: true, length: 'full'}
   let draft = null
@@ -46,6 +47,8 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
   let begun = false // the player holds this draft's place
   let checkSound = () => {}
   let off = {} // what the person chose to go without, for this sitting only
+  let recount = () => {} // redraws last week's count while it is up
+  let leaveRecap = () => {} // saves its words
 
   /* ---- this device ---- */
   try { prefs = {...prefs, ...JSON.parse(localStorage.getItem(PREFS))} } catch {}
@@ -173,11 +176,17 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
       if (!draft) {
         const {week, review, reviewOpen} = chosen
         draft = {
-          week, review, reviewOpen, length: prefs.length, previous: savedActions(getStore(), review), base: structuredClone(existing),
+          week, review, reviewOpen, recap: lastFullWeek(today()), length: prefs.length, previous: savedActions(getStore(), review), base: structuredClone(existing),
           part: 'opening', roles: [], rows: [], defer: {}, stamp: '', saved: false,
         }
       }
-      begin(draft.place)
+      if (draft.looked || draft.place) return begin(draft.place)
+      draft.open = true
+      keep()
+      lookBack(() => {
+        draft.looked = true
+        begin()
+      })
     }, {disabled: true})
 
     const weeks = [0, 1].map(n => {
@@ -194,7 +203,7 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
         for (const el of lengths) el.setAttribute('aria-pressed', String(el === event.currentTarget))
       }, {'aria-pressed': String(key === prefs.length), 'aria-label': `${name}: ${what}`, 'data-k': `length-${key}`}))
     const hear = button('pill', 'Hear the voice', sample)
-    const where = draft && (draft.saved ? 'Your week is saved. You were resting.' : `You were at ${titleAt(draft)}.`)
+    const where = draft && (draft.saved ? 'Your week is saved. You were resting.' : draft.looked || draft.place ? `You were at ${titleAt(draft)}.` : 'You were looking back at last week.')
     stage(0.05, h('div', {class: 'sheet center launch'},
       h('h1', {}, 'Weekly planning'),
       draft ? h('p', {class: 'ask-text'}, h('b', {}, weekLabel(draft.week)), h('br'), where)
@@ -246,6 +255,101 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
     }
     checkSound = check
     check()
+  }
+
+  /* ---- how last week went ---- */
+  // The last week that is over, whichever length follows. `next` starts the guided part; without it this stands alone.
+  function lookBack(next = null) {
+    hushSample()
+    const week = draft?.recap ?? lastFullWeek(today())
+    const saved = getStore().weeklyReviews?.[week]
+    const words = {win: draft?.win ?? saved?.win ?? '', fix: draft?.fix ?? saved?.fix ?? ''}
+    let own = draft?.line ?? null // the line, once someone has changed it by hand
+    const line = () => recapText(weekRecap(getStore(), week, dayClock()), words)
+    const count = h('div', {class: 'recap'})
+    const said = h('span', {class: 'hint', role: 'status'})
+    const text = h('textarea', {rows: '3', 'aria-label': 'Text to copy'})
+    const again = button('pill', 'Use the numbers again', () => {
+      own = null
+      remember()
+      freshen()
+      text.focus()
+    })
+    function freshen() {
+      if (own === null) text.value = line()
+      again.hidden = own === null || own === line()
+    }
+    function remember() {
+      if (!draft) return
+      Object.assign(draft, words)
+      if (own === null) delete draft.line
+      else draft.line = own
+      keep()
+    }
+    const write = (key, label, placeholder) => {
+      const box = h('textarea', {class: 'one', rows: '2', 'aria-label': label, placeholder, maxLength: 300})
+      box.value = words[key]
+      box.addEventListener('input', () => {
+        words[key] = box.value
+        remember()
+        freshen()
+      })
+      box.addEventListener('change', leaveRecap)
+      return h('label', {class: 'field'}, h('span', {}, label), box)
+    }
+    leaveRecap = () => {
+      const now = getStore().weeklyReviews?.[week]
+      const typed = {win: words.win.trim(), fix: words.fix.trim()}
+      if (typed.win !== (now?.win ?? '') || typed.fix !== (now?.fix ?? '')) saveReview(week, typed)
+      if (!draft) return
+      delete draft.win // the board has them now, and may get newer ones before this draft is opened again
+      delete draft.fix
+      keep()
+    }
+    text.addEventListener('input', () => {
+      own = text.value
+      said.textContent = ''
+      remember()
+      freshen()
+    })
+    async function copy() {
+      try {
+        await navigator.clipboard.writeText(text.value)
+      } catch { // no permission, or not a secure page
+        text.focus()
+        text.select()
+        if (!document.execCommand('copy')) {
+          said.textContent = 'Could not copy. The text is selected, so you can copy it yourself.'
+          return
+        }
+      }
+      said.textContent = 'Copied. Paste it wherever you like.'
+    }
+    const go = button('btn white', next ? 'Continue' : 'Done', () => {
+      leaveLookBack()
+      if (next) next()
+      else host.close()
+    })
+    stage(null, h('div', {class: 'sheet wide look-back'},
+      h('p', {class: 'eyebrow'}, weekLabel(week)), h('h1', {}, 'How last week went'),
+      h('p', {class: 'ask-text'}, 'Tap a day to correct it. Anything not logged stays unknown until you fill it in.'),
+      count,
+      write('win', 'One win', 'Something that went well'),
+      write('fix', 'Next week’s hardest moment, as an if-then plan', 'If it’s late and I’m still working, then I’ll stop and write down where I was'),
+      h('div', {class: 'field'}, h('span', {}, 'To share, if you want to'), text,
+        h('div', {class: 'row'}, button('pill', 'Copy', copy), again, said)),
+      h('div', {class: 'row end'}, h('span'), go)))
+    paint = () => {}
+    recount = () => {
+      drawRecap(count, week)
+      freshen()
+    }
+    recount()
+    go.focus({preventScroll: true})
+  }
+  function leaveLookBack() {
+    leaveRecap()
+    leaveRecap = recount = () => {}
   }
 
   const root = () => host.root()
@@ -740,6 +844,8 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
     setUp,
     launch,
     edit,
+    lookBack: () => lookBack(),
+    refresh: () => recount(),
     // A page that was refreshed, or signed out by the server, comes back to where it was.
     waiting() {
       const editing = read(KEYS.edit)
@@ -758,6 +864,12 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
         return null
       }
       if (!draft) return null
+      if (root().querySelector('.look-back')) {
+        return {title: 'Leave for now?', text: 'Last week’s corrections are saved. Your place stays in this tab.', leave: 'Leave', stay: 'Keep going', back() {}, onLeave: () => {
+          draft.open = false
+          keep()
+        }}
+      }
       if (mode === 'session') {
         const playing = session.view().playing
         session.pause()
@@ -782,6 +894,7 @@ export function createWeekly({h, button, today, getStore, saveWeek, host}) {
     // Close the sound and the timers. The draft stays unless it was finished or dropped.
     tearDown() {
       if (!alive) return
+      leaveLookBack()
       if (begun) keep()
       alive = false
       begun = false
