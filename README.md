@@ -75,6 +75,7 @@ To change or add a color, edit its line at the top of `public/app.css` and the l
 | `public/app.css` | All styles: the colors, the layout, then the finish |
 | `public/theme.js` | Applies the look before the page is painted |
 | `public/settings.js` | The settings panel |
+| `public/habits.js` | The schedule editor, the morning check and last week's count |
 | `public/alive.js` | Springs, stretching letters and light |
 | `public/pile.js` | The physics of the knobs, and of the steel balls in the wins jar |
 | `public/scene.js` | The drilled grille behind the board, and the planning session's sunrise |
@@ -84,6 +85,23 @@ If a device asks for reduced motion, nothing moves and everything still works.
 
 The first visit on each device plays a short demo, four slides and then a spotlight tour, from `public/tour.js`. **Show me around** in Settings replays it. The demo only looks at the page; it never changes your data, and the note that you've seen it stays in that browser.
 
+## Habits
+
+A habit is daily until you say otherwise. In the **Habits** room, tap the schedule under its name.
+
+- **How often:** every day, certain days of the week, or some days a week.
+- **When you log it:** that day; that day, and asked again the next morning; or only the next morning, for something like bedtime that you can't answer yet.
+- **Starting:** the day the rule begins. Earlier days keep the rule they had, so a new target never changes an old result. A weekly goal counts whole weeks and is judged by the target in effect on that week's Saturday.
+- **Word for counting:** turns a weekly goal into "1 of 2 runs", and puts the habit in the weekly text you can copy.
+
+**What counts as left today.** Habits due today that have no answer, plus last night's bedtime from the morning on. Tonight's bedtime is never counted, and neither are weekly goals, which show their own count with one tap to log today. Days a habit is not scheduled are left out of its streak.
+
+**Last night.** The first ring on the board opens the morning check. Each answer is kept, missed or not logged, and is saved once, under the evening it belongs to. An evening runs until 4 AM, so midnight belongs to the evening before it. The arrows go back to earlier nights. In the grid, tapping a day of a habit with a morning check goes from kept to missed to not logged.
+
+**Bedtime.** A habit logged only the next morning can also track deadlines (each from its own starting day), a number of nights on time between two dates, and average hours of sleep. Both dates count. Nights without an answer are shown as not logged, never as missed, and nights without hours are left out of the average. After a confirmed miss the board shows tonight's deadline. Two in a row means two confirmed misses on consecutive nights.
+
+`lib/logic.js` holds the schedule rules and the one calculation the header, the finished day, the grid and the weekly count share. `lib/sleep.js` holds the bedtime rules, and `public/habits.js` the screens. Schedules and bedtime settings are part of the board, so they are saved in your private data repository and never in this one.
+
 ## Planning sessions
 
 **Plan** opens a choice of week, month, quarter or year.
@@ -92,6 +110,8 @@ The first visit on each device plays a short demo, four slides and then a spotli
 
 There are two lengths, chosen on the first screen. It remembers the last one you used.
 
+Both begin with **How last week went**: each habit's count for the last week that is over, what was missed or not logged, and hours slept. Tap a day to correct it; corrections are saved as you make them. Then write one win and an if-then plan for next week's hardest moment. The line underneath puts it all in a sentence or two that you can edit and copy. The app never sends it anywhere. The same screen opens from the bottom of the Habits room. It comes before the guided part, so no spoken line or timing depends on it.
+
 **10 minutes**, no paper: a look back at last week, three roles (up to five), a quiet moment to picture one action for each, then write them down and save. More roles take a little longer.
 
 **Full session**, about 41 to 49 minutes, with a journal and pen: thirty seconds of movement, a look back at last week, four memories (gratitude, coincidence, earned success, love), listing your roles, then one action for each of the three to five you underline. It ends with a short briefing and five minutes of rest.
@@ -99,6 +119,7 @@ There are two lengths, chosen on the first screen. It remembers the last one you
 - The words and timings of the full session live only in `lib/planning-cues.mjs`. `lib/short-plan.js` makes the short one from its parts. Both use the same screens and save the same kind of week. `lib/session.js` plays them, `lib/week.js` holds the rules, `public/weekly.js` the screens, and `public/sound.js` the music, bell and narrator. `lib/narration.js` lists what the narrator can say.
 - **What you write on paper stays on paper.** The app asks only for the underlined roles and the actions you want on your board.
 - **Save week** makes one change: any new roles, one important task per role, and the week itself. A planned day is not a due date, so it never makes a task urgent. Linking a task you already have changes nothing about it unless you tick it.
+- The win and the if-then plan are kept in `store.json` under `weeklyReviews`, by the Sunday of the week they look back on.
 - Weeks are kept in `store.json` under `weeklyPlans`, keyed by their Sunday, with the wording you chose. If the same week was saved on two devices, the app asks which to keep.
 - **The narrator is recorded.** Every line of the script is an MP3 in `public/voice/`, listed in `lines.json` with where each sentence starts and ends. Change a line and a test asks for a new recording. Your own words are never recorded or sent anywhere: common role names are spoken, any other role is called by its place on your list, and last week's actions and the briefing are shown for you to read.
 - The narrator was designed from a written description with [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign) (Apache 2.0). It is nobody's real voice. The three meditation tracks were composed for this app, tuned to A = 432 Hz. Pick one under **Sound**.
@@ -143,6 +164,7 @@ The report is in `lib/widget.js`, the keys in `lib/widget-keys.js`, the panel in
 
 - Schema `goals-daily-matrix/1`. Dates and "today" use America/Denver. Weeks start on Sunday.
 - Urgent means overdue or due within 2 days. A task with no date is never urgent.
+- `habitlog` has one entry per date. In `done`, `true` is kept, `false` is a confirmed miss, and a habit that isn't there was not answered. `hours` is the sleep of the night that began on that date.
 - The habit grid shows a Sunday to Saturday week. The arrow goes back to earlier weeks, so a missed day can still be filled in.
 - The Q2 target is 65% of finished tasks. Finished tasks show only on the day they were finished.
 - Life areas are Physical, Spiritual, Financial, Relational and Individual, plus Other on tasks.

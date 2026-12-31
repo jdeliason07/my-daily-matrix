@@ -1,6 +1,7 @@
 import {jsonEq, mergeStores} from '/merge.js'
 import {arrive, buzz, calm, createLight, keepPlaces, middle, move, pressable, roll, stretchy, SOFT} from '/alive.js'
 import {glyph} from '/glyphs.js'
+import {createHabits} from '/habits.js'
 import {createPile} from '/pile.js'
 import {createSky} from '/scene.js'
 import {createSettings} from '/settings.js'
@@ -9,9 +10,9 @@ import {createPlanner} from '/plan.js'
 import {currentPlan} from '/plan-logic.js'
 import {applyWeek, plannedWeeks, weekRecord, whenLabel} from '/week.js'
 import {
-  AREAS, AREA_CYCLE, HZ, Q2_TARGET, addDays, allGoals, areaName, denverISODate, denverParts, dueLabel, fillStore, formatShort,
-  goalsOf, isVisionImageUrl, isoDay, linkCounts, linkText, msUntilNextDenverDay, openCounts, parseDay, q2Label,
-  quadrant, quarterlyGoalCount, quarterlyHeading, sameText, streak, todayDenver, trendWeeks, uniqueSlug, urgent, visible, weekDays, weekShare, weekStart,
+  AREAS, AREA_CYCLE, HZ, Q2_TARGET, addDays, allGoals, areaName, clockOf, denverISODate, denverParts, dueLabel, fillStore, formatShort,
+  goalsOf, habitWeek, habitsToday, isVisionImageUrl, isoDay, linkCounts, linkText, morningCheck, msUntilNextDenverDay, openCounts, parseDay, q2Label,
+  quadrant, quarterlyGoalCount, quarterlyHeading, sameText, setMark, streak, todayDenver, trendWeeks, uniqueSlug, urgent, visible, weekDays, weekShare, weekStart,
 } from '/logic.js'
 
 const $ = id => document.getElementById(id)
@@ -89,6 +90,7 @@ function editorKeys(el, save, cancel) {
 const now = () => new Date()
 const today = () => todayDenver()
 const todayISO = () => denverISODate()
+const clock = () => clockOf(now())
 const longDate = iso => (iso ? parseDay(iso).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}) : '')
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -121,6 +123,7 @@ function show(screen) {
 function showGate() {
   closeLightbox()
   closeTask()
+  habits.closeNight()
   closeRoom(true)
   planner.suspend()
   show('gate')
@@ -544,12 +547,13 @@ function greet() {
   return phone.matches ? formatShort(day) : `${day.toLocaleDateString('en-US', {month: 'long', day: 'numeric'})}, ${part}`
 }
 
-const habitsLeft = () => store.habits.filter(x => !store.habitlog[todayISO()]?.done?.[x.id]).length
+// Every place that says what is left today reads this one count.
+const habitsLeft = () => habitsToday(store, clock()).left
 
 function renderHeader() {
   const day = today()
   const {doNow, open} = openCounts(store.tasks, day)
-  const left = habitsLeft()
+  const {due, left} = habitsToday(store, clock())
   const sentence = $('sentence')
   if (!sentence.children.length) {
     const say = (id, onclick) => h('button', {type: 'button', class: 'tell', id, onclick}, h('b', {}), h('span', {}))
@@ -568,7 +572,7 @@ function renderHeader() {
   write('s-habits', left, left === 1 ? 'habit left' : 'habits left')
 
   // The sun rises with what is finished today.
-  const finished = store.tasks.filter(t => t.done && t.doneOn === todayISO()).length + store.habits.length - left
+  const finished = store.tasks.filter(t => t.done && t.doneOn === todayISO()).length + due.length - left
   const done = finished / Math.max(1, finished + doNow + left)
   sky.set({done})
   $('plan-btn').style.setProperty('--done', done.toFixed(3))
@@ -1034,50 +1038,62 @@ async function addSomething() {
 
 /* ---------- habits ---------- */
 
-function toggleHabit(habitId, day) {
-  const entry = store.habitlog[day] ??= {date: day, done: {}}
-  entry.done ??= {}
-  if (entry.done[habitId]) delete entry.done[habitId]
-  else entry.done[habitId] = true
-}
-
-// A week in seven segments: one lights for each day in a row.
-function gauge(days, on) {
+// A ring in segments: seven for a week of days in a row, or one for each time a weekly goal asks for.
+function gauge(lit, on, of = 7) {
   const at = turn => `${(20 + 18 * Math.sin(turn * Math.PI * 2)).toFixed(2)} ${(20 - 18 * Math.cos(turn * Math.PI * 2)).toFixed(2)}`
-  const parts = Array.from({length: 7}, (_, i) => `<path class="${i < days ? 'lit' : ''}" d="M${at((i + 0.09) / 7)}A18 18 0 0 1 ${at((i + 0.91) / 7)}"/>`)
+  const parts = Array.from({length: of}, (_, i) => `<path class="${i < lit ? 'lit' : ''}" d="M${at((i + 0.09) / of)}A18 18 0 ${of === 1 ? 1 : 0} 1 ${at((i + 0.91) / of)}"/>`)
   return drawing(`gauge${on ? ' on' : ''}`, '0 0 40 40', parts.join('')) // numbers only
 }
 
-function tapHabit(habit, iso, el) {
-  const on = !!store.habitlog[iso]?.done?.[habit.id]
+function tapHabit(habit, iso, mark, el) {
   const from = middle(el)
-  change(() => toggleHabit(habit.id, iso))
-  if (!on) celebrate(from, iso === todayISO() && dayIsDone())
+  if (mark && el.dataset.k) justChecked = el.dataset.k
+  change(() => setMark(store, habit.id, iso, mark))
+  if (mark) celebrate(from, iso === todayISO() && dayIsDone())
 }
 
+// One tap each: last night's check, what is due today, then this week's goals with their own count.
 function renderTodayHabits() {
-  const day = today()
-  const iso = isoDay(day)
-  paint($('today-habits'), store.habits.length ? store.habits.map(habit => {
-    const on = !!store.habitlog[iso]?.done?.[habit.id]
-    const n = streak(store.habitlog, habit.id, day)
-    return button(`seed${on ? ' on' : ''}`, [h('span', {class: 'pot'}, gauge(n, on), h('b', {}, String(n))), h('span', {class: 'name'}, habit.name)],
-      event => tapHabit(habit, iso, event.currentTarget.firstChild), {'aria-pressed': String(on), 'aria-label': `${habit.name}, today`, 'data-k': `seed:${habit.id}`, 'data-flip': `seed:${habit.id}`})
-  }) : button('seed new', [h('span', {class: 'pot'}, gauge(0, false)), h('span', {class: 'name'}, 'Add a habit')], event => {
-    openRoom('habits', event.currentTarget)
-    editSection('habits')
+  const at = clock()
+  const {due, goals} = habitsToday(store, at)
+  const asks = morningCheck(store, at.night, at)
+  const waiting = asks.filter(ask => ask.mark === null).length
+  const owed = asks.some(ask => ask.mark === null && ask.rule.log === 'next') // the rest could be answered yesterday
+  const missed = asks.some(ask => ask.mark === false)
+  const seeds = due.filter(({iso}) => iso === at.today).map(({habit, iso, mark}) => {
+    const n = streak(store, habit, at)
+    return button(`seed${mark ? ' on' : ''}`, [h('span', {class: 'pot'}, gauge(n, mark), h('b', {}, String(n))), h('span', {class: 'name'}, habit.name)],
+      event => tapHabit(habit, iso, mark ? null : true, event.currentTarget.firstChild), {'aria-pressed': String(!!mark), 'aria-label': `${habit.name}, today`, 'data-k': `seed:${habit.id}`, 'data-flip': `seed:${habit.id}`})
+  })
+  if (asks.length) {
+    seeds.unshift(button(`seed night${owed ? '' : ' on'}`, [h('span', {class: 'pot'}, gauge(asks.length - waiting, !owed, asks.length), h('b', {}, waiting ? '?' : missed ? '✕' : '✓')), h('span', {class: 'name'}, 'Last night')],
+      event => habits.openNight(at.night, event.currentTarget), {'aria-label': `Last night: ${waiting ? `${waiting} of ${asks.length} not logged` : 'all logged'}`, 'data-k': 'seed-night', 'data-flip': 'seed-night'}))
+  }
+  if (!store.habits.length) {
+    seeds.push(button('seed new', [h('span', {class: 'pot'}, gauge(0, false)), h('span', {class: 'name'}, 'Add a habit')], event => {
+      openRoom('habits', event.currentTarget)
+      editSection('habits')
+    }))
+  }
+  paint($('today-habits'), seeds.length ? seeds : h('p', {class: 'hint'}, 'No habits are due today.'))
+  paint($('week-goals'), goals.map(({habit, on, kept, target}) => {
+    const name = habit.noun ? habit.noun.toLowerCase() : habit.name
+    return button(`goal${on ? ' on' : ''}`, [gauge(kept, on, target), h('span', {}, h('b', {}, `${kept} of ${target}`), ` ${name}`)],
+      event => tapHabit(habit, at.today, on ? null : true, event.currentTarget.firstChild),
+      {'aria-pressed': String(on), 'aria-label': `${habit.name}, ${kept} of ${target} this week, ${on ? 'logged today' : 'log today'}`, 'data-k': `goal:${habit.id}`})
   }))
+  $('week-goals').hidden = !goals.length
+  const flag = habits.tonightFlag()
+  if ($('tonight-flag').textContent !== (flag?.textContent ?? '')) $('tonight-flag').replaceChildren(...[flag].filter(Boolean)) // said once, not on every redraw
 }
 
 let weeksBack = 0 // which week the grid shows; 0 is this one
 
 function renderHabits() {
-  const {habits, habitlog} = store
-  setCount('habits', habits.length)
-  renderTodayHabits()
-  if (!habits.length) return paint($('habits-body'), h('div', {class: 'blank'}, 'No habits yet. Tap Edit and write one habit per line.'))
+  setCount('habits', store.habits.length)
+  if (!store.habits.length) return paint($('habits-body'), h('div', {class: 'blank'}, 'No habits yet. Tap Edit and write one habit per line.'))
   const day = today()
-  const todayIso = isoDay(day)
+  const at = clock()
   const first = addDays(weekStart(day), -7 * weeksBack)
   const days = Array.from({length: 7}, (_, i) => addDays(first, i))
   const step = by => () => {
@@ -1091,26 +1107,24 @@ function renderHabits() {
       button('round', '›', step(-1), {'aria-label': 'Later week', disabled: !weeksBack, 'data-k': 'week-next'})),
     h('div', {},
       h('div', {class: 'habit days'}, h('span'), days.map(d => {
-        const now = isoDay(d) === todayIso
+        const now = isoDay(d) === at.today
         return h('span', {class: now ? 'now' : ''}, now ? 'Today' : d.toLocaleDateString('en-US', {weekday: 'short'}).slice(0, 2))
       }), h('span')),
-      habits.map(habit => {
-        const n = streak(habitlog, habit.id, day)
-        return h('div', {class: 'habit', 'data-in': true},
+      store.habits.map(habit => {
+        const n = streak(store, habit, at)
+        const {days: week, weekly, kept, target} = habitWeek(store, habit, isoDay(first), at)
+        const row = h('div', {class: 'habit', 'data-in': true},
           h('div', {class: 'hn'}, habit.name,
-            tagChips(['role', 'area', 'priority'], habit, habit.id, () => byId(store.habits, habit.id))),
-          days.map(d => {
-            const iso = isoDay(d)
-            const on = !!habitlog[iso]?.done?.[habit.id]
-            const state = `${on ? ' on' : ''}${iso === todayIso ? ' today' : ''}${iso > todayIso ? ' future' : ''}`
-            const key = `${habit.id}:${iso}`
-            return button(`cell${state}`, on ? icon(CHECK) : '', event => {
-              if (!on) justChecked = key
-              tapHabit(habit, iso, event.currentTarget)
-            }, {'aria-label': `${habit.name}, ${formatShort(d)}`, 'aria-pressed': String(on), disabled: iso > todayIso, 'data-k': key})
-          }),
-          h('div', {class: 'streak'}, gauge(n, true), h('span', {}, h('b', {}, String(n)), n === 1 ? ' day' : ' days')))
-      })))
+            h('div', {class: 'tags'}, button('tag schedule', habits.scheduleLabel(habit), () => habits.editSchedule(habit.id, el => row.replaceChildren(el), renderHabits),
+              {'aria-label': `Schedule for ${habit.name}: ${habits.scheduleLabel(habit)}`, 'data-k': `${habit.id}:schedule`}),
+            ...tagChips(['role', 'area', 'priority'], habit, habit.id, () => byId(store.habits, habit.id)).children)),
+          habits.cells(habit, week, tapHabit),
+          weekly ? h('div', {class: 'streak'}, gauge(kept, true, target), h('span', {}, h('b', {}, String(kept)), ` of ${target}`))
+            : h('div', {class: 'streak'}, gauge(n, true), h('span', {}, h('b', {}, String(n)), n === 1 ? ' day' : ' days')))
+        return row
+      })),
+    habits.sleepPanel(),
+    h('div', {class: 'row last-week'}, button('btn quiet', 'How last week went', event => planner.lastWeek(event.currentTarget), {'data-k': 'last-week'})))
 }
 
 // Rebuild a named list from textarea lines, keeping whatever already belongs to each name.
@@ -1738,28 +1752,31 @@ function renderLightbox() {
 // Each entry: the element that holds any open editor, and the function that redraws it.
 const SECTIONS = [
   ['week-card', renderWeek], ['plan-card', renderPlan],
-  ['sentence', renderHeader], ['ideas-body', renderIdeas], ['q1', renderMatrix], ['habits-body', renderHabits],
+  ['sentence', renderHeader], ['ideas-body', renderIdeas], ['q1', renderMatrix], ['today-habits', renderTodayHabits], ['habits-body', renderHabits],
   ['priorities-body', renderPriorities], ['roles-body', renderRoles], ['quarterly-body', renderQuarterly],
   ['areas', renderGoals], ['mission-body', renderMission], ['wins-body', renderWins], ['vision-body', renderVision],
   ['bucket-body', renderBucket],
 ]
-const editorOpen = () => !!document.querySelector(`#app :is(${OPEN_EDITOR}, .vision-add)`) || !!lightboxId || !!taskId || demo.active() || planner.active()
+const editorOpen = () => !!document.querySelector(`#app :is(${OPEN_EDITOR}, .vision-add)`) || !!lightboxId || !!taskId || habits.asking() || demo.active() || planner.active()
 let renderedDay = ''
+const dayNow = () => Object.values(clock()).join() // the date, and the evening the morning check asks about
 
 // Redraw everything except a section someone is typing in.
 function renderSafe() {
-  renderedDay = todayISO()
+  renderedDay = dayNow()
   keepPlaces(document, () => {
     for (const [id, render] of SECTIONS) if (!$(id).querySelector(OPEN_EDITOR)) render()
   })
   if (taskId) drawTask()
+  habits.refresh()
+  planner.refresh()
   if (lightboxId && !$('lightbox-dialog').querySelector('.vision-edit')) renderLightbox()
   requestAnimationFrame(placeSun)
 }
 
 const EDITORS = {
   habits: () => ({
-    render: renderHabits, fields: [{label: 'Daily habits', value: store.habits.map(x => x.name).join('\n')}], hint: 'One habit per line',
+    render: renderHabits, fields: [{label: 'Habits', value: store.habits.map(x => x.name).join('\n')}], hint: 'One habit per line. To rename one and keep its history, tap its schedule instead.',
     save: text => { store.habits = renameList(store.habits, text, {role: '', area: '', priority: ''}) },
   }),
   priorities: () => ({
@@ -1798,6 +1815,7 @@ const demo = createDemo({
   },
   closeAll() {
     closeTask()
+    habits.closeNight()
     closeRoom(true)
   },
   writeSomething: () => $('t-title').focus(),
@@ -1934,14 +1952,23 @@ function savePlan(plan, chosen) {
   }, () => undo.reverse().forEach(back => back()))
 }
 
-const planner = createPlanner({h, today, getStore: () => store, areas: AREAS, goalsOf, reviewFacts, savePlan, saveWeek, showWeek, cover: coverHome})
+const habits = createHabits({h, button, icon, paint, change, move, getStore: () => store, clock})
+
+// A week's own words, kept beside its numbers.
+function saveReview(week, words) {
+  habits.quietly(() => { store.weeklyReviews = {...store.weeklyReviews, [week]: {...store.weeklyReviews?.[week], ...words}} })
+}
+
+const planner = createPlanner({
+  h, today, dayClock: clock, getStore: () => store, areas: AREAS, goalsOf, reviewFacts, savePlan, saveWeek, showWeek, cover: coverHome, drawRecap: habits.drawRecap, saveReview,
+})
 
 /* ---------- start-up ---------- */
 
 async function poll() {
   if (!store || $('app').hidden || document.hidden) return
   greet()
-  if (renderedDay !== todayISO()) renderSafe() // the device slept past midnight
+  if (renderedDay !== dayNow()) renderSafe() // the device slept past midnight, or the evening is over
   if (dirty && !saving) return runSave()
   if (dirty || saving || editorOpen()) return
   const before = revision

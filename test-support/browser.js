@@ -20,6 +20,8 @@ export const PASSWORD = 'correct horse battery'
 export const DESKTOP = [1280, 900]
 export const PHONE = [390, 844]
 export const inDays = n => isoDay(addDays(todayDenver(), n))
+// A page script that makes the page open at this instant and carry on from there.
+export const startAt = iso => `{const real = Date, jump = real.parse('${iso}') - real.now(); Date = class extends real { constructor(...a) { a.length ? super(...a) : super(real.now() + jump) } static now() { return real.now() + jump } }}`
 
 let chrome
 let socket

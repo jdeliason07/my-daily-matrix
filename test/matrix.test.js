@@ -72,9 +72,11 @@ test('six-week chart', () => {
 
 test('habit streaks and linked activity', () => {
   const store = fixture()
-  assert.equal(L.streak(store.habitlog, 'reading', DAY), 21, 'an unchecked today keeps the streak')
-  assert.equal(L.streak(store.habitlog, 'stretching', DAY), 3)
-  assert.equal(L.streak(store.habitlog, 'reading', L.addDays(DAY, 1)), 0, 'a missed day ends it')
+  const [reading, stretching] = store.habits
+  const at = day => ({today: L.isoDay(day), night: L.isoDay(L.addDays(day, -1))})
+  assert.equal(L.streak(store, reading, at(DAY)), 21, 'an unchecked today keeps the streak')
+  assert.equal(L.streak(store, stretching, at(DAY)), 3)
+  assert.equal(L.streak(store, reading, at(L.addDays(DAY, 1))), 0, 'a missed day ends it')
   assert.deepEqual(L.linkCounts(store, {role: 'role-a'}, DAY), {habits: 1, checkins: 3, done: 0, open: 2, goals: 1})
   assert.deepEqual(L.linkCounts(store, {priority: 'Priority 2'}, DAY), {habits: 0, checkins: 0, done: 1, open: 1, goals: 1})
   assert.equal(L.linkText(L.linkCounts(store, {role: 'role-a'}, DAY)).text, '1 goal · 3 habit check-ins · 2 open')
