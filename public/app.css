@@ -972,7 +972,7 @@ h1,h2,h3{font-weight:640;font-stretch:100%}
 
 /* ---- settings ---- */
 #settings{position:fixed;inset:0;z-index:50;display:grid;place-items:end center;padding:14px 14px max(14px,env(safe-area-inset-bottom));background:rgba(12,12,11,.14)}
-#settings .card{gap:20px;width:min(420px,100%);background:var(--raise);box-shadow:0 24px 60px -12px rgba(0,0,0,.6)}
+#settings .card{gap:20px;width:min(420px,100%);max-height:calc(100dvh - 28px);overflow-y:auto;overscroll-behavior:contain;background:var(--raise);box-shadow:0 24px 60px -12px rgba(0,0,0,.6)}
 #settings h2{font-size:30px}
 .setting{display:flex;flex-direction:column;gap:12px;width:100%}
 .setting h3{display:flex;justify-content:space-between;font-size:16px;font-weight:600;letter-spacing:-.01em}
@@ -982,5 +982,12 @@ h1,h2,h3{font-weight:640;font-stretch:100%}
 .swatch:hover{scale:1.06}
 .swatch::after{content:"";position:absolute;inset:-3.5px;border-radius:50%;box-shadow:0 0 0 2px var(--fg);scale:.8;opacity:0;transition:scale .35s var(--bounce),opacity .2s}
 .swatch[aria-pressed=true]::after{scale:1;opacity:1}
+.keys{display:flex;flex-direction:column;gap:12px}
+.keys p{margin:0;font-size:14px;color:var(--muted)}
+.keys .err{color:var(--text);font-weight:600}
+.keys form{display:grid;grid-template-columns:1fr auto;gap:8px}
+.keys .key{display:flex;align-items:center;gap:2px}
+.keys .key div{flex:1;min-width:0;overflow-wrap:anywhere}
+.keys .fresh{display:flex;flex-direction:column;gap:10px}
 .setting .choices{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}
-@media(min-width:861px){#settings{place-items:start;padding:76px 26px}}
+@media(min-width:861px){#settings{place-items:start;padding:76px 26px 26px}#settings .card{max-height:calc(100dvh - 102px)}}

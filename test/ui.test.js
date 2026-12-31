@@ -338,6 +338,49 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     assert.equal(await page.eval(() => document.documentElement.dataset.theme), 'dark')
   })
 
+  it('an iPhone widget key is made, shown once, replaced and revoked from Settings', async t => {
+    for (const size of [DESKTOP, PHONE]) {
+      const page = await open(t, {size, password: PASSWORD, scripts: ['window.confirm = () => true']})
+      await page.until('gate', () => !document.querySelector('#gate')?.hidden && !document.querySelector('#login').hidden)
+      await page.fill('#pw', PASSWORD)
+      await page.submit('#login')
+      await page.ready()
+      const read = key => page.eval(k => fetch('/api/widgets/v1/personal', {headers: {Authorization: `Bearer ${k}`}}).then(r => r.status), key)
+      const shown = () => page.eval(() => document.querySelector('.fresh input')?.value ?? null)
+      await page.click('#settings-btn')
+      await page.click('#widget-open')
+      await page.until('the form', () => !!document.querySelector('#widget-device'))
+      await page.fill('#widget-device', 'My iPhone')
+      await page.submit('#widget-body form')
+      await page.has('.fresh', 'Key for My iPhone')
+      const first = await shown()
+      assert.match(first, /^ts1_personal_[A-Za-z0-9_-]{43}$/)
+      assert.equal(await read(first), 200)
+      for (const device of ['iPad', 'Old iPhone', 'Work iPhone']) {
+        await page.fill('#widget-device', device)
+        await page.submit('#widget-body form')
+        await page.has('.fresh', `Key for ${device}`)
+      }
+      const out = await page.eval(() => [...document.querySelectorAll('#settings button, #settings input')].filter(el => {
+        el.scrollIntoView({block: 'nearest'})
+        const box = el.getBoundingClientRect()
+        return box.top < 0 || box.left < 0 || box.right > innerWidth || box.bottom > innerHeight
+      }).map(el => el.textContent || el.id))
+      assert.deepEqual(out, [], `every control can be reached at ${size}`)
+      await page.click('.key .btn-link', 'Replace')
+      await page.has('.fresh', 'Key for My iPhone')
+      const second = await shown()
+      assert.deepEqual([await read(first), await read(second)], [401, 200])
+      await page.click('#settings-close')
+      assert.equal(await page.eval(k => document.documentElement.outerHTML.includes(k) || JSON.stringify({...localStorage, ...sessionStorage}).includes(k), second.slice(13)), false, 'closing Settings forgets it')
+      await page.click('#settings-btn')
+      await page.click('#widget-open')
+      await page.click('.key .btn-link', 'Revoke')
+      await page.until('revoked', () => document.querySelectorAll('.key').length === 3)
+      assert.equal(await read(second), 401)
+    }
+  })
+
   it('any day of the week fills its line, and the phone still never scrolls', async t => {
     for (const day of [0, 1, 2, 3, 4, 5, 6]) {
       const page = await open(t, {size: PHONE, scripts: [`{const real = Date, jump = ${day} * 864e5; Date = class extends real { constructor(...a) { a.length ? super(...a) : super(real.now() + jump) } static now() { return real.now() + jump } }}`]})
