@@ -153,7 +153,8 @@ Three Screens, a Scriptable widget, can show up to three open tasks and three ha
 }
 ```
 
-- Tasks are the open ones, in the board's order: group, then due date, no date last. Titles are cut to 55 characters, habits to 12. Habits are the first three on the board, checked if today is checked in the habit log. Today is the America/Denver day.
+- Tasks are the open ones, in the board's order: group, then due date, no date last. Titles are cut to 55 characters, habits to 12. Today is the America/Denver day.
+- Habits are the ones the board counts today (see **Habits**): those due today and, from 4 AM, last night's bedtime. Weekly goals and days off are left out. Habits still waiting for an answer come first, then kept ones, three in all. A confirmed miss is left out, because `done` can only say yes or no and `false` would look unanswered. When nothing is due, the list is empty.
 - An `id` is a hash of the item's own id, so it survives reordering and renaming and says nothing about the item. No other field leaves the store.
 - `401` is not a working key; `403` is a key whose way of signing in was turned off. Both clear the phone. `429` (20 reads a minute per key) and `503` (GitHub didn't answer, or anything else failed) leave its last dated copy. A failure is never an empty list.
 - Keys are kept as SHA-256 hashes in `widget-keys.json`, next to `store.json` in the private data repository. The app creates it with the first key. The browser never receives it.

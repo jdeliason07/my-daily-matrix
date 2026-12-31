@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises'
 import test from 'node:test'
 import {signSession} from '../lib/auth.js'
 import {StoreError, createGitHubDriver} from '../lib/github.js'
+import {clockOf, habitsToday, setMark} from '../lib/logic.js'
 import {createMemoryDriver, gitBlobSha} from '../lib/store.js'
 import {KEY, KEY_DAYS} from '../lib/widget-keys.js'
 import {clip, personalReport, problems} from '../lib/widget.js'
@@ -57,13 +58,107 @@ test('tasks: open only, by quadrant, then due date, no date last, then the order
   assert.deepEqual(titles(report({tasks: [task('b'), task('a')]})), ['Task b', 'Task a'])
 })
 
-test('habits: the first three in display order, checked for today in Denver only', () => {
+test('habits: unanswered first, then kept, each in display order; three at most, for today in Denver only', () => {
   const habits = ['one', 'two', 'three', 'four'].map(id => ({id, name: id}))
   const habitlog = {'2026-12-30': {done: {one: true}}, '2026-12-31': {done: {two: true, four: true}}, '2027-01-01': {done: {three: true}}}
   const at = when => report({habits, habitlog}, new Date(when)).habits.map(h => [h.title, h.done])
-  assert.deepEqual(at('2026-12-31T18:00:00Z'), [['one', false], ['two', true], ['three', false]])
-  assert.deepEqual(at('2027-01-01T06:59:59Z'), [['one', false], ['two', true], ['three', false]], "still New Year's Eve in Denver")
-  assert.deepEqual(at('2027-01-01T07:00:00Z'), [['one', false], ['two', false], ['three', true]])
+  assert.deepEqual(at('2026-12-31T18:00:00Z'), [['one', false], ['three', false], ['two', true]])
+  assert.deepEqual(at('2027-01-01T06:59:59Z'), [['one', false], ['three', false], ['two', true]], "still New Year's Eve in Denver")
+  assert.deepEqual(at('2027-01-01T07:00:00Z'), [['one', false], ['two', false], ['four', false]])
+})
+
+// Made-up habits on schedules. May 22, 2027 is a Saturday. Denver is six hours behind UTC in May.
+const FROM = '2027-05-01'
+const READ = {id: 'read', name: 'Read'}
+const SWEETS = {id: 'sweets', name: 'No sweets', schedule: {[FROM]: {every: 'day', log: 'confirm'}}}
+const BED = {id: 'bed', name: 'Bedtime', noun: 'Nights', schedule: {[FROM]: {every: 'day', log: 'next'}}, sleep: {deadlines: {[FROM]: '22:15'}, goals: {}}}
+const CALL = {id: 'call', name: 'One call', schedule: {[FROM]: {every: 'days', days: [1, 2, 3, 4, 5]}}}
+const RUN = {id: 'run', name: 'Run', schedule: {[FROM]: {every: 'week', times: 2}}}
+const FRIDAY = new Date('2027-05-21T18:00:00Z')
+const SATURDAY = new Date('2027-05-23T01:00:00Z') // 7 pm
+const SUNDAY = new Date('2027-05-23T15:00:00Z') // 9 am
+const marked = (habits, marks = {}) => {
+  const store = {habits, habitlog: {}}
+  for (const [day, done] of Object.entries(marks)) for (const [id, mark] of Object.entries(done)) setMark(store, id, day, mark)
+  return store
+}
+const shown = (store, at) => report(store, at).habits.map(h => [h.title, h.done])
+
+test('weekends: a weekday habit is there on Friday and gone on Saturday and Sunday, even if someone checked it', () => {
+  const store = marked([CALL, READ], {'2027-05-22': {call: true}})
+  assert.deepEqual(shown(store, FRIDAY), [['One call', false], ['Read', false]])
+  assert.deepEqual(shown(store, SATURDAY), [['Read', false]])
+  assert.deepEqual(shown(store, SUNDAY), [['Read', false]])
+  assert.deepEqual(shown(marked([CALL]), SATURDAY), [], 'nothing due is an honest empty list')
+})
+
+test('weekly goals never show: not begun, kept today, or complete', () => {
+  for (const marks of [{}, {'2027-05-22': {run: true}}, {'2027-05-17': {run: true}, '2027-05-19': {run: true}}]) {
+    assert.deepEqual(shown(marked([RUN, READ], marks), SATURDAY), [['Read', false]])
+  }
+})
+
+test('a finished Saturday shows nothing waiting, as the board does', () => {
+  const store = marked([BED, CALL, RUN, READ, SWEETS], {'2027-05-21': {bed: true}, '2027-05-22': {read: true, sweets: true}, '2027-05-17': {run: true}, '2027-05-19': {run: true}})
+  assert.equal(habitsToday(store, clockOf(SATURDAY)).left, 0)
+  assert.deepEqual(shown(store, SATURDAY), [['Bedtime', true], ['Read', true], ['No sweets', true]])
+})
+
+test('what still needs an answer is chosen before the three are cut', () => {
+  const habits = ['a', 'b', 'c', 'd', 'e'].map(id => ({id, name: id}))
+  const today = done => marked(habits, {'2027-05-22': done})
+  assert.deepEqual(shown(today({a: true, b: true, c: true}), SATURDAY), [['d', false], ['e', false], ['a', true]])
+  assert.deepEqual(shown(today({a: true}), SATURDAY), [['b', false], ['c', false], ['d', false]])
+  assert.deepEqual(shown(today({a: true, b: true, c: true, d: true, e: true}), SATURDAY), [['a', true], ['b', true], ['c', true]])
+})
+
+test('a confirmed miss is neither waiting nor kept, and takes nobody’s place', () => {
+  const store = marked([SWEETS, BED, READ, {id: 'walk', name: 'Walk'}, {id: 'write', name: 'Write'}], {'2027-05-21': {bed: false}, '2027-05-22': {sweets: false, walk: true}})
+  assert.deepEqual(shown(store, SATURDAY), [['Read', false], ['Write', false], ['Walk', true]])
+  assert.deepEqual(shown(marked([SWEETS], {'2027-05-22': {sweets: false}}), SATURDAY), [])
+})
+
+test('last night’s bedtime waits from the morning, tonight’s never does, and yesterday’s confirmations stay on the board', () => {
+  const store = marks => marked([READ, BED, SWEETS], {'2027-05-21': {bed: true}, '2027-05-22': {read: true, sweets: true}, ...marks})
+  assert.deepEqual(shown(store(), SATURDAY), [['Read', true], ['Bedtime', true], ['No sweets', true]], 'Saturday evening shows Friday night’s answer')
+  assert.deepEqual(shown(store(), SUNDAY), [['Read', false], ['Bedtime', false], ['No sweets', false]])
+  assert.deepEqual(shown(store({'2027-05-22': {bed: true}}), SUNDAY), [['Read', false], ['No sweets', false], ['Bedtime', true]])
+  assert.deepEqual(shown(store({'2027-05-22': {bed: false}}), SUNDAY), [['Read', false], ['No sweets', false]])
+  assert.deepEqual(shown(marked([READ, SWEETS], {'2027-05-23': {read: true, sweets: true}}), SUNDAY), [['Read', true], ['No sweets', true]], 'an unconfirmed yesterday is not today’s')
+})
+
+test('an evening ends at 4 AM in Denver, on a clock change too', () => {
+  const store = marked([BED], {'2027-05-21': {bed: true}, '2027-03-12': {bed: true}, '2027-11-05': {bed: true}})
+  store.habits = [{...BED, schedule: {'2027-01-01': {every: 'day', log: 'next'}}}]
+  const at = when => shown(store, new Date(when))[0][1]
+  const pairs = [['2027-05-23T09:59:59Z', '2027-05-23T10:00:00Z'], ['2027-03-14T09:59:59Z', '2027-03-14T10:00:00Z'], ['2027-11-07T10:59:59Z', '2027-11-07T11:00:00Z']]
+  for (const [before, after] of pairs) assert.deepEqual([at(before), at(after)], [true, false], `${before}: the night before, answered; then last night, not yet`)
+  assert.equal(report(store, new Date('2027-05-23T06:30:00Z')).day, '2027-05-23', 'the day itself still turns at midnight')
+})
+
+test('on the morning a schedule changes, a habit due for last night and for today is one line, with one id', () => {
+  const habit = {id: 'h', name: 'Habit', schedule: {[FROM]: {every: 'day', log: 'next'}, '2027-05-23': {every: 'day'}}}
+  const store = marks => marked([habit], marks)
+  assert.equal(habitsToday(store({}), clockOf(SUNDAY)).due.length, 2)
+  assert.deepEqual(shown(store({}), SUNDAY), [['Habit', false]])
+  assert.deepEqual(shown(store({'2027-05-22': {h: true}}), SUNDAY), [['Habit', false]], 'today is still open')
+  assert.deepEqual(shown(store({'2027-05-22': {h: false}, '2027-05-23': {h: true}}), SUNDAY), [['Habit', true]])
+  const id = at => report(store({}), at).habits[0].id
+  assert.equal(id(SUNDAY), id(new Date('2027-05-24T18:00:00Z')), 'the id is the habit’s, whatever its schedule')
+})
+
+test('every hour of a week, the phone waits for exactly what the board counts as left', () => {
+  const store = marked([BED, CALL, RUN, READ], {'2027-05-16': {bed: true}, '2027-05-17': {call: true, read: true, bed: false}, '2027-05-19': {run: true, read: true}, '2027-05-20': {bed: true, call: true}})
+  for (let hour = 0; hour < 24 * 8; hour++) {
+    const at = new Date(Date.UTC(2027, 4, 16, 6 + hour))
+    const {left} = habitsToday(store, clockOf(at))
+    assert.equal(shown(store, at).filter(([, done]) => !done).length, left, at.toISOString())
+  }
+})
+
+test('no habits, or none due, is an empty list and never an error', () => {
+  for (const habits of [[], [RUN], [CALL, RUN], [null, 'junk']]) assert.deepEqual(shown(marked(habits), SATURDAY), [])
+  assert.deepEqual(personalReport({...base, habits: undefined}, SATURDAY).habits, [])
 })
 
 test('the day turns at midnight in Denver on both sides of a clock change', () => {
@@ -195,6 +290,28 @@ test('pairing: the exact format, shown once, kept only as a hash in its own file
   assert.equal(res.headers.get('cache-control'), 'private, no-store')
   assert.equal(res.headers.get('vary'), 'Authorization')
   assert.match(res.headers.get('content-type'), /^application\/json/)
+})
+
+test('a scheduled board, read with a key: the same v1 fields, an empty list when nothing is due, and nothing written', async t => {
+  const store = {...base, ...marked([CALL, RUN, BED], {'2027-05-21': {bed: false}, '2027-05-22': {run: true}}), weeklyReviews: {'2027-05-09': {win: 'SECRET', fix: 'SECRET'}}}
+  store.habitlog['2027-05-21'].hours = 6.5
+  const content = JSON.stringify(store)
+  const {read, pair, call, clock} = await serve(t, {store: content})
+  clock.now = SATURDAY
+  const {token} = await pair()
+  const quiet = await read(token)
+  assert.deepEqual([quiet.status, quiet.data], [200, {v: 1, feed: 'personal', day: '2027-05-22', asOf: SATURDAY.toISOString(), tasks: [], habits: []}])
+  clock.now = SUNDAY
+  const {status, text, data} = await read(token)
+  assert.equal(status, 200)
+  assert.deepEqual(Object.keys(data), ['v', 'feed', 'day', 'asOf', 'tasks', 'habits'])
+  assert.deepEqual(data.habits.map(h => [Object.keys(h).join(), h.title, h.done]), [['id,title,done', 'Bedtime', false]])
+  assert.match(data.habits[0].id, /^habit_[A-Za-z0-9_-]{22}$/)
+  assert.doesNotMatch(text, /SECRET|schedule|sleep|noun|Nights|hours|deadline|22:15|mark/)
+  for (const method of ['PUT', 'POST', 'DELETE', 'PATCH']) {
+    assert.equal((await call('/api/widgets/v1/personal', {as: null, method, headers: {Authorization: `Bearer ${token}`}})).status, 404, method)
+  }
+  assert.deepEqual((await call('/api/store')).data.store.habitlog, store.habitlog, 'the board is as it was')
 })
 
 test('refused without a working key: none, another, another feed, one in the address, a session; the store is never read', async t => {
