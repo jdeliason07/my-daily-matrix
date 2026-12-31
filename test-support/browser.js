@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {after, before} from 'node:test'
 import {addDays, isoDay, todayDenver} from '../lib/logic.js'
-import {createFileDriver} from '../lib/store.js'
+import {createFileDriver, createMemoryDriver} from '../lib/store.js'
 import {createServer} from '../server.js'
 
 const CHROME = process.env.CHROME_PATH || '/usr/bin/google-chrome'
@@ -76,7 +76,8 @@ export async function open(t, {size = DESKTOP, password = '', store = JSON.parse
     if (state.delay) await new Promise(resolve => setTimeout(resolve, state.delay))
     return put(...args)
   }
-  const server = createServer({driver, password, insecure: !password, ready: !!password, secret: 'test'})
+  const keyDriver = createMemoryDriver('{"schema":"daily-matrix-widget-keys/1","keys":[]}')
+  const server = createServer({driver, keyDriver, password, insecure: !password, ready: !!password, secret: 'test'})
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const url = `http://127.0.0.1:${server.address().port}/`
 

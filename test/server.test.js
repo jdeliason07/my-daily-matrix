@@ -52,7 +52,7 @@ const edit = (store, fn) => {
 
 test('nothing personal is public', async t => {
   const {call} = await serve(t)
-  for (const route of ['/', '/index.html', '/app.js', '/theme.js', '/settings.js', '/tour.js', '/plan.js', '/alive.js', '/glyphs.js', '/pile.js', '/scene.js', '/plan-logic.js', '/app.css', '/logic.js', '/merge.js', '/sleep.js', '/habits.js', '/api/config', '/api/store']) {
+  for (const route of ['/', '/index.html', '/app.js', '/theme.js', '/settings.js', '/widget-keys.js', '/tour.js', '/plan.js', '/alive.js', '/glyphs.js', '/pile.js', '/scene.js', '/plan-logic.js', '/app.css', '/logic.js', '/merge.js', '/sleep.js', '/habits.js', '/api/config', '/api/store']) {
     const res = await call(route)
     assert.equal(res.status, route === '/api/store' ? 401 : 200, route)
     assert.doesNotMatch(res.text, /Renew library card|Role A|correct horse/, route)

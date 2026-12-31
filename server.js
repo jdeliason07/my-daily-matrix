@@ -1,4 +1,4 @@
-import {randomBytes} from 'node:crypto'
+import {createHmac, randomBytes} from 'node:crypto'
 import {readFile} from 'node:fs/promises'
 import http from 'node:http'
 import path from 'node:path'
@@ -10,11 +10,14 @@ import {
 import {createGitHubDriver} from './lib/github.js'
 import {assertStore, fillStore} from './lib/logic.js'
 import {commitStore, createFileDriver, createLock} from './lib/store.js'
+import {createWidgetKeys} from './lib/widget-keys.js'
+import {REPORT_MAX, personalReport, problems} from './lib/widget.js'
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url))
 const BODY_MAX = 1_200_000
 const MIN_PASSWORD = 12
 const POLL_MS = 15_000
+const WIDGET_MS = 3500 // the iPhone gives up at four seconds
 
 export const HEADERS = {
   'X-Content-Type-Options': 'nosniff',
@@ -34,6 +37,7 @@ const STATIC = {
   '/app.js': ['public/app.js', JS],
   '/theme.js': ['public/theme.js', JS],
   '/settings.js': ['public/settings.js', JS],
+  '/widget-keys.js': ['public/widget-keys.js', JS],
   '/tour.js': ['public/tour.js', JS],
   '/plan.js': ['public/plan.js', JS],
   '/alive.js': ['public/alive.js', JS],
@@ -102,6 +106,22 @@ export function configFromEnv(env = process.env) {
   }
 }
 
+// The promise's answer, or an error once ms have passed.
+function within(promise, ms) {
+  let timer
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error('too slow'), {code: 'too_slow'})), Math.max(ms, 1))
+  })
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer))
+}
+
+const hostOf = address => {
+  try {
+    return new URL(address).host
+  } catch {
+    return ''
+  }
+}
 const firstOf = header => String(header ?? '').split(',')[0].trim()
 
 function readBody(req) {
@@ -133,6 +153,10 @@ export function createServer(options = {}) {
   const {config = {}} = options
   const {
     driver = null,
+    keyDriver = null, // widget-keys.json, beside the store
+    repo = config.repo ?? '',
+    now = () => new Date(),
+    widgetMs = WIDGET_MS,
     ready = config.ready ?? false,
     insecure = config.insecure ?? false,
     password = config.password ?? '',
@@ -153,6 +177,18 @@ export function createServer(options = {}) {
   const needs = usable ? [] : config.needs ?? []
   const limiter = createLimiter({max: maxAttempts, windowMs})
   const withLock = createLock()
+  const widgetByAddress = createLimiter({max: 60, windowMs: 60_000})
+  const widgetByKey = createLimiter({max: 20, windowMs: 60_000})
+  // Which password a session or a widget key was made under.
+  const passwordMark = passwordOn ? createHmac('sha256', secret).update(`password|${password}`).digest('base64url').slice(0, 22) : ''
+  // What a widget key is tied to: this data repository and the way its owner signed in, or null once that is off.
+  const signIn = by => {
+    if (by === 'password') return passwordOn ? `${repo}|password|${passwordMark}` : null
+    return githubOn && allowed.has(String(by).replace(/^github:/, '')) ? `${repo}|${by}` : null
+  }
+  const widgetKeys = keyDriver && createWidgetKeys({
+    driver: keyDriver, secret, signIn, storeReadable: () => driver.get(), allow: widgetByKey.hit, now: () => now().getTime(),
+  })
 
   const isSecure = req => firstOf(req.headers['x-forwarded-proto']) === 'https' || !!req.socket.encrypted
   const clientIp = req => (trustProxy && firstOf(req.headers['x-forwarded-for'])) || req.socket.remoteAddress || 'unknown'
@@ -165,6 +201,14 @@ export function createServer(options = {}) {
     if (!session) return false
     if (session.login) return githubOn && allowed.has(String(session.login).toLowerCase())
     return session.pw === true && passwordOn
+  }
+
+  // Who is signed in, for a key they make: 'password' or 'github:<login>'. '' when they can't make one: local mode has no
+  // sign-in, and a session from before a change of password must not come out with a key under the new one.
+  function signedInBy(req) {
+    const session = sessionFromRequest(req, secret)
+    if (session?.login) return `github:${String(session.login).toLowerCase()}`
+    return session?.pw && passwordOn && session.mark === passwordMark ? 'password' : ''
   }
 
   function send(res, status, body, headers = {}) {
@@ -193,7 +237,7 @@ export function createServer(options = {}) {
     if (typeof body?.password !== 'string') return json(res, 400, {error: 'Bad request'})
     if (!passwordsMatch(body.password, password)) return json(res, 401, {error: "That password doesn't match."})
     limiter.reset(ip)
-    json(res, 200, {ok: true}, {'Set-Cookie': sessionCookie({pw: true, exp: sessionEnd()}, secret, {secure: isSecure(req)})})
+    json(res, 200, {ok: true}, {'Set-Cookie': sessionCookie({pw: true, mark: passwordMark, exp: sessionEnd()}, secret, {secure: isSecure(req)})})
   }
 
   function startGitHub(req, res) {
@@ -269,6 +313,62 @@ export function createServer(options = {}) {
     }
   }
 
+  /* The iPhone's report (README.md, "iPhone widget"). It takes a widget key and nothing else: no session, nothing in the
+     address. 401 and 403 clear the phone's copy; 429 and 503 leave it, so every failure on this side is a 503. */
+  async function widgetReport(req, res) {
+    const answer = (status, body, headers = {}) => json(res, status, body, {'Cache-Control': 'private, no-store', Vary: 'Authorization', ...headers})
+    const busy = () => answer(429, {error: 'Too many requests'}, {'Retry-After': '60'})
+    if (!widgetByAddress.hit(clientIp(req))) return busy()
+    try {
+      if (!ready || !driver || !widgetKeys) throw Object.assign(new Error('not configured'), {code: 'not_configured'})
+      const until = Date.now() + widgetMs
+      const key = /^Bearer (\S+)$/i.exec(req.headers.authorization ?? '')?.[1]
+      const {status} = await within(widgetKeys.check(key), until - Date.now())
+      if (status === 429) return busy()
+      if (status !== 200) return answer(status, {error: status === 403 ? 'Forbidden' : 'Unauthorized'})
+      const at = now()
+      const store = JSON.parse((await within(driver.get(), until - Date.now())).content)
+      assertStore(store)
+      const report = personalReport(store, at)
+      const wrong = problems(report)
+      if (wrong.length) throw Object.assign(new Error('contract'), {code: `contract ${wrong[0]}`})
+      if (Buffer.byteLength(JSON.stringify(report)) >= REPORT_MAX) throw Object.assign(new Error('contract'), {code: 'contract size'})
+      answer(200, report)
+    } catch (err) {
+      console.error('widget report failed', err.code ?? err.name, err.status ?? '')
+      answer(503, {error: 'Unavailable'})
+    }
+  }
+
+  async function manageKeys(req, res, [, id, action]) {
+    const quiet = {'Cache-Control': 'private, no-store'}
+    if (!authed(req)) return json(res, 401, {error: 'Sign in required'}, quiet)
+    const by = signedInBy(req)
+    if (!by) return json(res, 403, {error: passwordOn || githubOn ? 'Sign out and in again first, then make the key.' : 'Widget keys need a password on the board.'}, quiet)
+    if (!widgetKeys) return json(res, 503, {error: 'Saving is not configured yet.'}, quiet)
+    if (req.method !== 'GET') {
+      const from = req.headers.origin
+      const ours = !from || from === origin || hostOf(from) === req.headers.host
+      if (!ours || req.headers['x-requested-with'] !== 'daily-matrix') return json(res, 403, {error: 'Bad request'}, quiet)
+    }
+    let job = null
+    if (req.method === 'GET' && !id) job = async () => ({status: 200, keys: await widgetKeys.list()})
+    if (req.method === 'POST' && !id) {
+      const body = await readJson(req)
+      job = () => widgetKeys.create(by, body?.device)
+    }
+    if (req.method === 'POST' && action) job = () => widgetKeys.replace(by, id)
+    if (req.method === 'DELETE' && id && !action) job = () => widgetKeys.revoke(id)
+    if (!job) return notFound(res)
+    try {
+      const {status, ...result} = await withLock(job)
+      json(res, status, result, quiet)
+    } catch (err) {
+      console.error('widget keys failed', err.code ?? err.name, err.status ?? '')
+      json(res, 502, {error: 'Could not reach the repository. Try again.'}, quiet)
+    }
+  }
+
   async function route(req, res) {
     const url = new URL(req.url, 'http://localhost')
     const at = `${req.method} ${url.pathname}`
@@ -284,6 +384,7 @@ export function createServer(options = {}) {
       case 'GET /api/config': return json(res, 200, {ready: usable, password: passwordOn, github: githubOn, pollMs, needs})
       case 'POST /api/login': return login(req, res)
       case 'POST /api/logout': return json(res, 200, {ok: true}, {'Set-Cookie': clearCookie({secure: isSecure(req)})})
+      case 'GET /api/widgets/v1/personal': return widgetReport(req, res)
       case 'GET /auth/github': return githubOn ? startGitHub(req, res) : notFound(res)
       case 'GET /auth/github/callback': return githubOn ? finishGitHub(req, res, url) : notFound(res)
       case 'GET /api/store':
@@ -292,6 +393,9 @@ export function createServer(options = {}) {
         if (!driver) return json(res, 503, {error: 'Saving is not configured yet.'})
         return req.method === 'GET' ? getStore(res) : putStore(req, res)
     }
+
+    const keyRoute = /^\/api\/widget-keys(?:\/(k_[A-Za-z0-9_-]{1,40})(\/replace)?)?$/.exec(url.pathname)
+    if (keyRoute) return manageKeys(req, res, keyRoute)
 
     if (req.method === 'GET') {
       if (Object.hasOwn(STATIC, url.pathname)) return sendFile(res, ...STATIC[url.pathname])
@@ -315,9 +419,12 @@ export function createServer(options = {}) {
 
 function serverFromEnv(config) {
   let driver = null
-  if (config.ready) driver = createGitHubDriver(config)
-  else if (config.insecure) driver = createFileDriver(path.resolve(config.localPath))
-  return createServer({config, driver})
+  let keyDriver = null
+  if (config.ready) {
+    driver = createGitHubDriver(config)
+    keyDriver = createGitHubDriver({...config, path: 'widget-keys.json', message: 'Update widget-keys.json', conditional: true})
+  } else if (config.insecure) driver = createFileDriver(path.resolve(config.localPath))
+  return createServer({config, driver, keyDriver})
 }
 
 export function startFromEnv(env = process.env) {

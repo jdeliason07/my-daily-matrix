@@ -135,6 +135,32 @@ Nothing is saved until **Make it real**. Then the session is kept in `store.json
 
 Each change sends the whole store plus the SHA of the version it was based on. If the file has moved on, the server does a three-way merge: edits to different fields are combined, and edits to the same field get a 409, after which the page reloads the newer copy. Loading never writes. Open pages check for changes every 15 seconds.
 
+## iPhone widget
+
+Three Screens, a Scriptable widget, can show up to three open tasks and three habits from this board. It only reads. Checkmarks made on the phone stay on the phone.
+
+**Pair it.** Settings → **Connect an iPhone** → name the device → **Make a key**. The key is shown once. On the iPhone, paste it under **Read-only connections**. One key per device, up to ten.
+
+**Stop it.** Revoke or Replace in the same place works at once. A key also ends after 90 days, and when `SESSION_SECRET`, `GITHUB_REPO` or the way it was made changes: `APP_PASSWORD` for a key made after signing in with the password, `ALLOWED_GITHUB_LOGINS` for one made after signing in with GitHub. If `SESSION_SECRET` is not set, replacing `GITHUB_TOKEN` ends every key, as it signs everyone out; set `SESSION_SECRET` first if you don't want that. Signing out of the page does not stop a widget. The first time, and after a change of password, sign out and in again before making a key.
+
+`GET /api/widgets/v1/personal` with `Authorization: Bearer ts1_personal_…`:
+
+```json
+{
+  "v": 1, "feed": "personal", "day": "2026-12-31", "asOf": "2026-12-31T18:00:00.000Z",
+  "tasks": [{"id": "task_Xb3…", "title": "Prepare the demo", "done": false}],
+  "habits": [{"id": "habit_9Qk…", "title": "Read", "done": true}]
+}
+```
+
+- Tasks are the open ones, in the board's order: group, then due date, no date last. Titles are cut to 55 characters, habits to 12. Today is the America/Denver day.
+- Habits are the ones the board counts today (see **Habits**): those due today and, from 4 AM, last night's bedtime. Weekly goals and days off are left out. Habits still waiting for an answer come first, then kept ones, three in all. A confirmed miss is left out, because `done` can only say yes or no and `false` would look unanswered. When nothing is due, the list is empty.
+- An `id` is a hash of the item's own id, so it survives reordering and renaming and says nothing about the item. No other field leaves the store.
+- `401` is not a working key; `403` is a key whose way of signing in was turned off. Both clear the phone. `429` (20 reads a minute per key) and `503` (GitHub didn't answer, or anything else failed) leave its last dated copy. A failure is never an empty list.
+- Keys are kept as SHA-256 hashes in `widget-keys.json`, next to `store.json` in the private data repository. The app creates it with the first key. The browser never receives it.
+
+The report is in `lib/widget.js`, the keys in `lib/widget-keys.js`, the panel in `public/widget-keys.js`.
+
 ## Rules
 
 - Schema `goals-daily-matrix/1`. Dates and "today" use America/Denver. Weeks start on Sunday.

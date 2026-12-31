@@ -1,6 +1,7 @@
-// Settings: the color, day or night, the tour and signing out. It opens beside the board, not over it,
+// Settings: the color, day or night, the iPhone widget's keys, the tour and signing out. It opens beside the board, not over it,
 // so each choice shows on the real thing the moment it is tapped.
 import {SOFT, arrive, buzz, move} from '/alive.js'
+import {createWidgetPanel} from '/widget-keys.js'
 
 const NAMES = {orange: 'Orange', yellow: 'Yellow', green: 'Green', blue: 'Blue', plum: 'Plum', titanium: 'Titanium'}
 
@@ -22,6 +23,7 @@ export function createSettings({openTour, signOut}) {
   })
   $('swatches').append(...swatches)
   const themes = [...sheet.querySelectorAll('[data-theme-set]')]
+  const widget = createWidgetPanel({button: $('widget-open'), body: $('widget-body'), signOut})
 
   function show() {
     for (const el of swatches) el.setAttribute('aria-pressed', String(el.dataset.color === look.color))
@@ -39,6 +41,7 @@ export function createSettings({openTour, signOut}) {
   function close() {
     if (sheet.hidden) return
     sheet.hidden = true
+    widget.close() // a key on screen goes with the panel
     $('app').inert = false
     $('settings-btn').focus({preventScroll: true})
   }
@@ -56,7 +59,7 @@ export function createSettings({openTour, signOut}) {
   sheet.addEventListener('keydown', event => {
     if (event.key === 'Escape') close()
     else if (event.key === 'Tab') { // Tab stays in the panel
-      const stops = [...sheet.querySelectorAll('button')]
+      const stops = [...sheet.querySelectorAll('button:not(:disabled), input')].filter(el => el.offsetParent)
       const edge = event.shiftKey ? stops[0] : stops.at(-1)
       if (document.activeElement !== edge && document.activeElement !== card) return
       ;(event.shiftKey ? stops.at(-1) : stops[0]).focus()
