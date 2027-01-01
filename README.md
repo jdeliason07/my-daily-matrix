@@ -1,10 +1,22 @@
 # Daily Matrix
 
-A private Covey / Eisenhower planning board for one person: urgent vs. important tasks, daily habits, ranked priorities, roles, quarterly and life-area goals, a mission statement, accomplished items, a vision board, a bucket list and an ideas scratchpad.
+A private Covey / Eisenhower planning board for one person: urgent vs. important tasks, daily habits, ranked priorities, roles, quarterly and life-area goals, accomplished items, a bucket list and an ideas scratchpad.
 
 This repository is public and holds only the code. Your board is saved as `store.json` in a **separate private repository**, `my-daily-matrix-data`. The `store.json` here is an empty starting template.
 
-**Never point `GITHUB_REPO` at a public repository.** The app would publish your tasks, goals and mission, and they would stay in its history even after you delete them.
+**Never point `GITHUB_REPO` at a public repository.** The app would publish your tasks and goals, and they would stay in its history even after you delete them.
+
+## Why it works this way
+
+Urgent things get done because they shout. Important things rarely shout, so they wait, often until they are urgent too. The board exists to give them time first.
+
+1. **Once a week, plan.** Choose three to five roles and one action for each. The actions go into **Schedule**, not Do now.
+2. **Each day, clear Do now**, then spend the time that is left in Schedule.
+3. **Watch one number:** the share of finished tasks that came from Schedule, in Wins. The target is 65%.
+
+Do now refills itself: a task with a date moves there when it is due within 2 days. So the goal is not an empty Do now, but fewer things ever reaching it.
+
+The line under the day's numbers always names the next move and leads to it. The other rooms mostly serve planning, and each says at the top when it is useful and why. `nextMove` in `lib/logic.js` holds the rule for the line, and `REASONS` in `public/app.js` the words.
 
 ## Put it online
 
@@ -63,7 +75,7 @@ If a setting is missing, the page lists what is still needed.
 The board is a piece of matte hardware: one faceplate, black and white knobs, and a single signal color. Everything fits on one screen and rests folded small until you touch it.
 
 - **The four groups** share one shape. On a phone one is open and the rest wait as slivers, with a dot for each task. Tap a group to open it, tap a task to change it, or hold a task and carry it to another group. Moving up or down changes importance. A real deadline is never moved without asking.
-- **The knobs** at the bottom are doors to everything else: ideas, habits, priorities, roles, goals, mission, wins, vision and bucket list. They can be thrown.
+- **The knobs** at the bottom are doors to everything else. They start in order, from today on the left to someday on the right: ideas, habits, priorities, roles, quarter, goals, wins and bucket list. They can be thrown.
 - **Plan** starts a planning session. Finishing something sends a line of light into it.
 - **The add box** takes a task, an idea or a someday, and outlines the group a task will land in. **The die** picks something to start on. Finishing, moving or removing a task can be undone for a few seconds.
 - **Settings** (top right) has six colors, day or night, the tour and signing out. The look is kept in that browser, so each device can have its own. The planning session always shows the hills at night, in your color.
@@ -170,7 +182,8 @@ The report is in `lib/widget.js`, the keys in `lib/widget-keys.js`, the panel in
 - The Q2 target is 65% of finished tasks. Finished tasks show only on the day they were finished.
 - Life areas are Physical, Spiritual, Financial, Relational and Individual, plus Other on tasks.
 - New tasks are not auto-tagged. They start important, in Other, with no role, and the note "Not auto-sorted. Tap ⇅ if it isn't important."
-- Missing Individual goals, `quarterlyGoals`, `ideas` and `bucketList` load empty. A missing `visionBoard` loads the starter tiles; an empty one stays empty.
+- Missing Individual goals, `quarterlyGoals`, `ideas` and `bucketList` load empty.
+- Earlier versions had a mission statement and a vision board. If your `store.json` has `mission` or `visionBoard`, the app leaves them there untouched and doesn't show them.
 - The quarterly heading starts at "Goals for Q1 2027" and advances each quarter. Your sections are not cleared.
 
 ## Run it locally

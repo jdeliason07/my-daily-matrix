@@ -345,7 +345,7 @@ export function createPlanner({h, today, dayClock, getStore, areas, goalsOf, rev
       keep()
     }
     const pick = (name, options, get, set) => h('div', {class: 'pick', role: 'group', 'aria-label': name}, options.map(([value, text]) => {
-      const el = button('vision-kind', text, () => {
+      const el = button('option', text, () => {
         set(value)
         for (const other of el.parentElement.children) other.setAttribute('aria-pressed', String(other === el))
         show()
@@ -353,7 +353,7 @@ export function createPlanner({h, today, dayClock, getStore, areas, goalsOf, rev
       return el
     }))
     const toggle = (name, key) => {
-      const el = button('vision-kind', name, () => {
+      const el = button('option', name, () => {
         draft[key] = !draft[key]
         el.setAttribute('aria-pressed', String(draft[key]))
         if (key === 'music') {

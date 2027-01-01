@@ -88,7 +88,7 @@ export async function open(t, {size = DESKTOP, password = '', store = JSON.parse
   const [width, height] = size
   await cdp('Page.enable')
   const onLoad = source => cdp('Page.addScriptToEvaluateOnNewDocument', {source})
-  if (!firstRun) await onLoad("localStorage.setItem('daily-matrix-demo-seen-2', '1')")
+  if (!firstRun) await onLoad("localStorage.setItem('daily-matrix-demo-seen-3', '1')")
   for (const source of scripts) await onLoad(source)
   await cdp('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: size === PHONE})
   t.after(async () => {
@@ -147,7 +147,7 @@ export async function open(t, {size = DESKTOP, password = '', store = JSON.parse
     lacks: (selector, text) => page.until(`no "${text}" in ${selector}`, (s, x) =>
       ![...document.querySelectorAll(s)].some(e => e.textContent.includes(x)), selector, text),
     settle: () => page.until('save finished', () => ['', 'Saved'].includes(document.querySelector('#status').textContent)),
-    ready: () => page.until('board shown', () => !document.querySelector('#app').hidden && document.querySelectorAll('#stones .stone').length === 10 && !!document.querySelector('.area')),
+    ready: () => page.until('board shown', () => !document.querySelector('#app').hidden && document.querySelectorAll('#stones .stone').length === 8 && !!document.querySelector('.area')),
     async reload(wait = page.ready) {
       await page.settle()
       await page.eval(() => { window.stale = true })

@@ -11,7 +11,7 @@ import {currentPlan} from '/plan-logic.js'
 import {applyWeek, plannedWeeks, weekRecord, whenLabel} from '/week.js'
 import {
   AREAS, AREA_CYCLE, HZ, Q2_TARGET, addDays, allGoals, areaName, clockOf, denverISODate, denverParts, dueLabel, fillStore, formatShort,
-  goalsOf, habitWeek, habitsToday, isVisionImageUrl, isoDay, linkCounts, linkText, morningCheck, msUntilNextDenverDay, openCounts, parseDay, q2Label,
+  goalsOf, habitWeek, habitsToday, isoDay, linkCounts, linkText, morningCheck, msUntilNextDenverDay, nextMove, openCounts, parseDay, q2Label,
   quadrant, quarterlyGoalCount, quarterlyHeading, sameText, setMark, streak, todayDenver, trendWeeks, uniqueSlug, urgent, visible, weekDays, weekShare, weekStart,
 } from '/logic.js'
 
@@ -121,7 +121,6 @@ function show(screen) {
 }
 
 function showGate() {
-  closeLightbox()
   closeTask()
   habits.closeNight()
   closeRoom(true)
@@ -331,9 +330,20 @@ function reach(event, edit) {
 
 /* ---------- rooms: each stone opens into one ---------- */
 
+// In order of reach, from today to someday. The stones and the arrows both follow it.
 const ROOMS = {
-  ideas: 'Ideas', habits: 'Habits', priorities: 'Priorities', roles: 'Roles', quarterly: 'Quarter', goals: 'Goals', mission: 'Mission',
-  accomplished: 'Wins', vision: 'Vision', bucket: 'Bucket',
+  ideas: 'Ideas', habits: 'Habits', priorities: 'Priorities', roles: 'Roles', quarterly: 'Quarter', goals: 'Goals', accomplished: 'Wins', bucket: 'Bucket',
+}
+// When a room is worth a visit, and why. Most are for planning, not for every day.
+const REASONS = {
+  ideas: ['Any time.', 'Park a thought here so it stops interrupting you. Read the list when you plan.'],
+  habits: ['Every day.', 'Small things you already decided on, so you don’t have to decide again.'],
+  priorities: ['When two things compete.', 'The higher one wins. If your week says otherwise, change your week or this list.'],
+  roles: ['When you plan your week.', 'The parts you play, like brother or student. Planning picks three to five and gives each one action.'],
+  quarterly: ['When you plan your month.', 'What you want finished in ninety days. Weekly actions should add up to these.'],
+  goals: ['A few times a year.', 'Where each part of your life is headed. Quarterly goals are the next step toward these.'],
+  accomplished: ['At the end of a week.', 'Goals you reached, and how much of your finished work came from Schedule. That share is the one to raise.'],
+  bucket: ['When you plan your year.', 'No dates and no guilt. Pick one and make it a goal.'],
 }
 const roomEl = key => document.querySelector(`.room[data-room="${key}"]`)
 const titles = Object.fromEntries(Object.keys(ROOMS).map(key => {
@@ -346,11 +356,11 @@ const titles = Object.fromEntries(Object.keys(ROOMS).map(key => {
     buzz(12)
     title.wave()
     move(el, [{rotate: '0deg'}, {rotate: '360deg'}], {duration: 900})
-  }, {'aria-label': `${ROOMS[key]}: say hello`}))
+  }, {'aria-label': `${ROOMS[key]}: say hello`}), h('p', {class: 'reason'}, h('b', {}, REASONS[key][0]), ` ${REASONS[key][1]}`))
   return [key, title]
 }))
 const stones = Object.fromEntries(Object.entries(ROOMS).map(([key, name]) => [key, button('stone', [glyph(key), h('b', {}, name), h('i', {class: 'badge', hidden: true})], () => openRoom(key), {'data-room': key})]))
-const pile = createPile($('stones'), {sunSize: () => $('plan-btn').offsetWidth})
+const pile = createPile($('stones'), {sunSize: () => $('plan-btn').offsetWidth, inOrder: true})
 let room = ''
 
 // Whatever fills the screen lets everything under it hold still, so nothing unseen costs battery or frames.
@@ -571,12 +581,26 @@ function renderHeader() {
   $('s-habits').hidden = !store.habits.length
   write('s-habits', left, left === 1 ? 'habit left' : 'habits left')
 
+  const {to, text} = nextMove(store, day)
+  $('next').textContent = text
+  $('next').dataset.to = to
+  $('next').disabled = !to
+
   // The sun rises with what is finished today.
   const finished = store.tasks.filter(t => t.done && t.doneOn === todayISO()).length + due.length - left
   const done = finished / Math.max(1, finished + doNow + left)
   sky.set({done})
   $('plan-btn').style.setProperty('--done', done.toFixed(3))
   renderTrend(day)
+}
+
+// Go where the line under the numbers points.
+function goNext(from) {
+  const {to} = nextMove(store, today())
+  if (to === 'plan') return planner.open(from)
+  if (to === 'week') return showWeek(isoDay(weekStart(today())))
+  group = 0
+  openGroup(to)
 }
 
 function renderTrend(day) {
@@ -595,7 +619,7 @@ function renderTrend(day) {
     const bar = svg('rect', {x: (i * (132 - 18) / 5).toFixed(1), y: (base - tall).toFixed(1), width: 18, height: tall.toFixed(1), rx: 3.5, class: i === 5 ? 'now' : ''})
     const when = `Week of ${formatShort(parseDay(week))}: `
     bar.append(svg('title', {}, when + (stat.n
-      ? `${Math.round(stat.pct * 100)}% of ${stat.n} finished ${stat.n === 1 ? 'task was' : 'tasks were'} Q2`
+      ? `${Math.round(stat.pct * 100)}% of ${stat.n} finished ${stat.n === 1 ? 'task' : 'tasks'} came from Schedule`
       : 'no tasks finished')))
     return bar
   })
@@ -1381,15 +1405,6 @@ function renderGoals() {
     h('div', {class: 'area', 'data-area': peak}, h('div', {class: 'bar'}, linksLine({area: peak}), button('btn quiet', 'Edit', () => editAreaGoals(peak, name, panel), {'aria-label': `Edit ${name} goals`})), panel))
 }
 
-/* ---------- mission ---------- */
-
-function renderMission() {
-  setCount('mission', 0)
-  paint($('mission-body'), store.mission
-    ? h('p', {class: 'mission-text'}, store.mission.split(/(\s+)/).map((word, i) => (/^\s*$/.test(word) ? word : h('span', {class: 'word', 'data-in': i < 60 || null}, word))))
-    : h('p', {class: 'mission-text blank'}, 'Why does any of this matter? Write it here, and judge every task against it.'))
-}
-
 /* ---------- accomplished ---------- */
 
 function restoreWin(win) {
@@ -1509,244 +1524,6 @@ async function addBucketItem() {
   if (!(await keepSomeday(text, note)) && !textInput.value) [textInput.value, noteInput.value] = [text, note]
 }
 
-/* ---------- vision board ---------- */
-
-const readAsDataURL = file => new Promise((resolve, reject) => {
-  const reader = new FileReader()
-  reader.onload = () => resolve(reader.result)
-  reader.onerror = reject
-  reader.readAsDataURL(file)
-})
-
-// Shrink a photo on this device so it fits inside store.json as a JPEG data URL.
-async function compressVisionFile(file) {
-  if (!file.type.startsWith('image/')) throw new Error('Choose a photo file.')
-  const image = new Image()
-  try {
-    image.src = await readAsDataURL(file) // the page's security policy does not allow blob: images
-    await image.decode()
-  } catch {
-    throw new Error('Could not read that photo. Try a JPEG or PNG.')
-  }
-  const scale = Math.min(1, 900 / Math.max(image.naturalWidth, image.naturalHeight))
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
-  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
-  const ctx = canvas.getContext('2d')
-  ctx.fillStyle = '#fff'
-  ctx.fillRect(0, 0, canvas.width, canvas.height)
-  ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
-  let quality = 0.78
-  let url = canvas.toDataURL('image/jpeg', quality)
-  while (url.length > 120_000 && quality > 0.52) {
-    quality -= 0.08
-    url = canvas.toDataURL('image/jpeg', quality)
-  }
-  if (!isVisionImageUrl(url)) throw new Error('That photo is still too large after resizing. Try a smaller image.')
-  return url
-}
-
-// The add form and the lightbox editor. onSubmit gets the finished fields.
-function visionForm({cls, tile, submitLabel, hint, onSubmit, onCancel}) {
-  const field = (label, value, placeholder = label) => {
-    const el = h('input', {type: 'text', placeholder, 'aria-label': label, autocomplete: 'off'})
-    el.value = value ?? ''
-    return el
-  }
-  const title = field('Title', tile?.title)
-  const caption = field('Short caption', tile?.caption)
-  const tag = field('Optional tag', tile?.tag, 'Optional tag, like Fitness')
-  const file = h('input', {type: 'file', accept: 'image/*', class: 'vision-file', 'aria-label': 'Photo'})
-  const url = h('input', {type: 'url', placeholder: 'https://…', 'aria-label': 'Image URL', autocomplete: 'off'})
-  const isLink = /^https:/i.test(tile?.imageUrl ?? '')
-  if (isLink) url.value = tile.imageUrl
-  const error = h('p', {class: 'vision-error', role: 'alert', style: 'margin:0'})
-  const submit = h('button', {type: 'submit', class: 'btn'}, submitLabel)
-
-  let kind = tile?.kind === 'quote' ? 'quote' : isLink ? 'url' : 'upload'
-  const kinds = [['upload', tile ? 'Replace photo' : 'Upload photo'], ['url', 'Image URL'], ['quote', 'Quote / principle']]
-  const pills = kinds.map(([value, label]) => button('vision-kind', label, () => pick(value)))
-  function pick(value) {
-    kind = value
-    pills.forEach((pill, i) => pill.setAttribute('aria-pressed', String(kinds[i][0] === kind)))
-    file.hidden = kind !== 'upload'
-    url.hidden = kind !== 'url'
-    error.textContent = ''
-  }
-  pick(kind)
-
-  async function imageUrl() {
-    if (kind === 'quote') return ''
-    if (kind === 'url') {
-      const value = url.value.trim()
-      if (!/^https:\/\//i.test(value) || !isVisionImageUrl(value)) throw new Error('Paste an https:// image URL.')
-      return value
-    }
-    if (file.files[0]) return compressVisionFile(file.files[0])
-    if (tile?.imageUrl) return tile.imageUrl
-    throw new Error('Choose a photo to upload.')
-  }
-
-  const form = h('form', {class: cls, novalidate: true, onsubmit: async event => {
-    event.preventDefault()
-    if (submit.disabled) return
-    error.textContent = ''
-    if (!title.value.trim()) {
-      error.textContent = 'Add a title.'
-      return title.focus()
-    }
-    submit.disabled = true
-    try {
-      const image = await imageUrl()
-      await onSubmit({
-        title: title.value.trim(), caption: caption.value.trim(), tag: tag.value.trim(), imageUrl: image, kind: image ? 'image' : 'quote',
-      }, message => { error.textContent = message })
-    } catch (err) {
-      error.textContent = err.message
-    }
-    submit.disabled = false
-  }},
-    h('div', {class: 'vision-kinds', role: 'group', 'aria-label': 'Tile type'}, pills),
-    title, caption, tag, file, url, error,
-    h('div', {class: 'row'}, h('span', {class: 'hint'}, hint), button('btn ghost', 'Cancel', onCancel), submit))
-  form.addEventListener('keydown', event => {
-    if (event.key !== 'Escape') return
-    event.stopPropagation()
-    onCancel()
-  })
-  return {form, focus: () => title.focus()}
-}
-
-function closeVisionAdd() {
-  $('vision-add').replaceChildren()
-  $('vision-open').hidden = false
-}
-
-function openVisionAdd() {
-  $('vision-open').hidden = true
-  const {form, focus} = visionForm({
-    cls: 'vision-add', submitLabel: 'Add tile', hint: 'Photos are resized on this device before they save.',
-    onCancel: closeVisionAdd,
-    onSubmit: async (fields, fail) => {
-      const tile = {id: uniqueListId('vision', store.visionBoard), ...fields, createdAt: now().toISOString()}
-      const saved = await optimistic(() => store.visionBoard.push(tile), () => removeById(store.visionBoard, tile.id))
-      if (saved) closeVisionAdd()
-      else fail($('status').textContent || OFFLINE)
-    },
-  })
-  $('vision-add').replaceChildren(form)
-  focus()
-}
-
-// Vision edits save at once and roll back on screen if the save fails.
-async function changeVision(edit) {
-  const before = clone(store.visionBoard)
-  return optimistic(edit, () => { store.visionBoard = before })
-}
-
-const moveTile = (id, step) => changeVision(() => {
-  const tiles = store.visionBoard
-  const from = tiles.findIndex(t => t.id === id)
-  const to = from + step
-  if (from < 0 || to < 0 || to >= tiles.length) return
-  tiles.splice(to, 0, ...tiles.splice(from, 1))
-})
-
-const visionMedia = (tile, cls) => (tile.kind === 'image'
-  ? h('img', {class: cls, src: tile.imageUrl, alt: tile.title, loading: 'lazy', referrerpolicy: 'no-referrer'})
-  : h('div', {class: 'vision-quote'}, h('div', {class: 'mark', 'aria-hidden': 'true'}, '“'), h('div', {class: 'qt'}, tile.caption || tile.title)))
-
-function visionTile(tile, i, count) {
-  const {id, title, caption, tag, kind} = tile
-  const act = fn => event => {
-    event.stopPropagation()
-    fn()
-  }
-  return h('div', {class: 'vision-tile press', role: 'button', 'data-in': true, 'data-flip': `tile:${id}`, style: `--lean:${lean(id)}deg`, tabIndex: 0, 'aria-label': `Open ${title}`, 'data-k': `tile:${id}`, 'data-id': id,
-    onclick: () => openLightbox(id),
-    onkeydown: event => {
-      if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return
-      event.preventDefault()
-      openLightbox(id)
-    }},
-    visionMedia(tile, 'vision-photo'),
-    h('div', {class: 'vision-copy'},
-      tag && h('span', {class: 'vision-tag'}, tag),
-      h('div', {class: 'vision-title'}, title),
-      caption && kind === 'image' && h('div', {class: 'vision-caption'}, caption)),
-    h('div', {class: 'vision-tile-actions'},
-      iconButton('‹', `Move ${title} left`, act(() => moveTile(id, -1)), {disabled: i === 0, 'data-k': `${id}:left`}),
-      iconButton('›', `Move ${title} right`, act(() => moveTile(id, 1)), {disabled: i === count - 1, 'data-k': `${id}:right`})))
-}
-
-function renderVision() {
-  const tiles = store.visionBoard
-  setCount('vision', tiles.length)
-  paint($('vision-body'), tiles.length
-    ? h('div', {class: 'vision-grid'}, tiles.map((t, i) => visionTile(t, i, tiles.length)))
-    : h('div', {class: 'vision-empty blank'}, 'No tiles yet. Add a photo, an image URL, or a quote.'))
-}
-
-let lightboxId = null
-
-function openLightbox(id) {
-  lightboxId = id
-  $('lightbox').hidden = false
-  renderLightbox()
-  $('lightbox-dialog').focus()
-}
-
-function closeLightbox() {
-  if (!lightboxId) return
-  const id = lightboxId
-  lightboxId = null
-  $('lightbox').hidden = true
-  $('lightbox-dialog').replaceChildren()
-  document.querySelector(`.vision-tile[data-id="${CSS.escape(id)}"]`)?.focus({preventScroll: true})
-}
-
-function renderLightbox() {
-  if (!lightboxId) return
-  const id = lightboxId
-  const tiles = store.visionBoard
-  const i = tiles.findIndex(t => t.id === id)
-  if (i < 0) return closeLightbox()
-  const tile = tiles[i]
-  const dialog = $('lightbox-dialog')
-  const edit = () => {
-    const {form, focus} = visionForm({
-      cls: 'vision-add vision-edit', tile, submitLabel: 'Save', hint: 'Save writes the tile immediately.',
-      onCancel: () => {
-        form.remove()
-        renderLightbox()
-      },
-      onSubmit: async (fields, fail) => {
-        const saved = await changeVision(() => Object.assign(byId(store.visionBoard, id) ?? {}, fields))
-        if (!saved) return fail($('status').textContent || OFFLINE)
-        form.remove()
-        renderLightbox()
-      },
-    })
-    dialog.replaceChildren(form)
-    focus()
-  }
-  paint(dialog,
-    visionMedia(tile, ''),
-    tile.tag && h('span', {class: 'vision-tag'}, tile.tag),
-    h('h3', {}, tile.title),
-    tile.caption && tile.kind === 'image' && h('div', {class: 'vision-caption'}, tile.caption),
-    h('div', {class: 'vision-dialog-bar'},
-      h('span', {class: 'hint sub'}, `${i + 1} of ${tiles.length}`),
-      button('btn ghost', 'Move left', () => moveTile(id, -1), {disabled: i === 0, 'data-k': 'lb-left'}),
-      button('btn ghost', 'Move right', () => moveTile(id, 1), {disabled: i === tiles.length - 1, 'data-k': 'lb-right'}),
-      button('btn ghost', 'Edit', edit),
-      button('btn ghost', 'Delete', () => {
-        closeLightbox()
-        changeVision(() => removeById(store.visionBoard, id))
-      }),
-      button('btn', 'Close', closeLightbox)))
-}
-
 /* ---------- rendering ---------- */
 
 // Each entry: the element that holds any open editor, and the function that redraws it.
@@ -1754,10 +1531,10 @@ const SECTIONS = [
   ['week-card', renderWeek], ['plan-card', renderPlan],
   ['sentence', renderHeader], ['ideas-body', renderIdeas], ['q1', renderMatrix], ['today-habits', renderTodayHabits], ['habits-body', renderHabits],
   ['priorities-body', renderPriorities], ['roles-body', renderRoles], ['quarterly-body', renderQuarterly],
-  ['areas', renderGoals], ['mission-body', renderMission], ['wins-body', renderWins], ['vision-body', renderVision],
+  ['areas', renderGoals], ['wins-body', renderWins],
   ['bucket-body', renderBucket],
 ]
-const editorOpen = () => !!document.querySelector(`#app :is(${OPEN_EDITOR}, .vision-add)`) || !!lightboxId || !!taskId || habits.asking() || demo.active() || planner.active()
+const editorOpen = () => !!document.querySelector(`#app :is(${OPEN_EDITOR})`) || !!taskId || habits.asking() || demo.active() || planner.active()
 let renderedDay = ''
 const dayNow = () => Object.values(clock()).join() // the date, and the evening the morning check asks about
 
@@ -1770,7 +1547,6 @@ function renderSafe() {
   if (taskId) drawTask()
   habits.refresh()
   planner.refresh()
-  if (lightboxId && !$('lightbox-dialog').querySelector('.vision-edit')) renderLightbox()
   requestAnimationFrame(placeSun)
 }
 
@@ -1787,10 +1563,6 @@ const EDITORS = {
     render: renderRoles, fields: [{label: 'Roles', value: store.roles.map(r => r.name).join('\n')}],
     hint: 'One role per line. Goals and to-dos are kept by name.',
     save: text => { store.roles = renameList(store.roles, text, {items: []}) },
-  }),
-  mission: () => ({
-    render: renderMission, fields: [{label: 'Mission', value: store.mission, rows: 8}],
-    save: text => { store.mission = text.trim() },
   }),
 }
 
@@ -2062,7 +1834,6 @@ function wire() {
   editorKeys($('idea-text'), addIdea)
   onSubmit('quarter-add', addQuarterSection)
   onSubmit('bucket-add', addBucketItem)
-  $('vision-open').addEventListener('click', openVisionAdd)
 
   document.addEventListener('click', event => {
     const edit = event.target.closest('[data-edit]')
@@ -2071,6 +1842,7 @@ function wire() {
   pressable()
   drawAdd()
   $('plan-btn').addEventListener('click', event => planner.open(event.currentTarget))
+  $('next').addEventListener('click', event => goNext(event.currentTarget))
   $('pick').append(glyph('dice'))
   $('pick').addEventListener('click', () => pickOne())
   $('logo').addEventListener('click', event => {
@@ -2089,9 +1861,9 @@ function wire() {
     if (event.target === $('sheet')) closeTask()
   })
   document.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || event.defaultPrevented || lightboxId || planner.active() || demo.active()) return
+    if (event.key !== 'Escape' || event.defaultPrevented || planner.active() || demo.active()) return
     if (taskId) closeTask()
-    else if (room && !document.querySelector(`#app :is(${OPEN_EDITOR}, .vision-add)`)) closeRoom()
+    else if (room && !document.querySelector(`#app :is(${OPEN_EDITOR})`)) closeRoom()
   })
   phone.addEventListener('change', () => {
     group = 0
@@ -2099,20 +1871,6 @@ function wire() {
   })
   addEventListener('resize', placeSun)
   addEventListener('scroll', placeSun, {passive: true})
-
-  $('lightbox').addEventListener('click', event => {
-    if (event.target === $('lightbox')) closeLightbox()
-  })
-  document.addEventListener('keydown', event => {
-    if (!lightboxId) return
-    if (event.key === 'Escape') return closeLightbox()
-    if (event.key !== 'Tab') return
-    const stops = [...$('lightbox-dialog').querySelectorAll('button:not(:disabled), input:not([hidden])')]
-    const edge = event.shiftKey ? stops[0] : stops.at(-1)
-    if (document.activeElement !== edge && $('lightbox-dialog').contains(document.activeElement)) return
-    event.preventDefault()
-    ;(event.shiftKey ? stops.at(-1) : stops[0])?.focus()
-  })
 
   createSettings({
     openTour: from => demo.open(from),
