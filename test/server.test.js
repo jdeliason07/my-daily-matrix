@@ -6,7 +6,6 @@ import path from 'node:path'
 import test from 'node:test'
 import {createLimiter, deriveSecret, passwordsMatch, readSession, signSession} from '../lib/auth.js'
 import {createGitHubDriver} from '../lib/github.js'
-import {STARTER_VISION_BOARD} from '../lib/logic.js'
 import {createFileDriver, createMemoryDriver, gitBlobSha} from '../lib/store.js'
 import vercelServer, {HEADERS, configFromEnv, createServer} from '../server.js'
 
@@ -180,19 +179,15 @@ test('fields an older file lacks load, save, and survive an edit that omits them
   assert.equal(after.goals.individual.y1[0].text, 'Mine')
 })
 
-test('vision board seeds in the response only, and stays empty once emptied', async t => {
+test('reading never writes, and no path reaches outside the public files', async t => {
   const driver = createMemoryDriver(raw)
-  const {base, call, login, put} = await serve(t, {driver})
+  const {base, call, login} = await serve(t, {driver})
   await login()
-  const {store, sha} = (await call('/api/store')).data
-  assert.equal(store.visionBoard.length, STARTER_VISION_BOARD.length)
+  assert.equal((await call('/api/store')).status, 200)
   assert.equal((await driver.get()).content, raw)
-  const emptied = await put(edit(store, s => { s.visionBoard = [] }), sha)
-  assert.deepEqual(emptied.data.store.visionBoard, [])
-  assert.deepEqual((await call('/api/store')).data.store.visionBoard, [])
 
   // fetch() tidies "..", so send these paths exactly as written.
-  for (const route of ['/vision/../server.js', '/vision/%2e%2e/server.js', '/vision/..%2fserver.js', '/vision/missing.jpg', '/vision/UP.jpg']) {
+  for (const route of ['/voice/../server.js', '/voice/%2e%2e/server.js', '/voice/..%2fserver.js', '/voice/missing.mp3', '/vision/name.jpg']) {
     const status = await new Promise((resolve, reject) => {
       const {hostname, port} = new URL(base)
       request({hostname, port, path: route}, res => resolve(res.resume().statusCode)).on('error', reject).end()
@@ -212,7 +207,7 @@ test('bad and oversized saves are refused', async t => {
   const body = await call('/api/store', {method: 'PUT', headers: MUTATE, body: 'x'.repeat(1_200_001)})
   assert.deepEqual([body.status, body.data], [413, {error: 'Too large'}])
   const big = await put({...store, mission: 'x'.repeat(960_000)}, sha)
-  assert.deepEqual([big.status, big.data], [413, {error: 'That save is too large. Use a smaller photo.'}])
+  assert.deepEqual([big.status, big.data], [413, {error: 'That save is too large. Shorten or remove something first.'}])
 })
 
 test('driver problems have clear answers', async t => {

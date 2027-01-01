@@ -1,12 +1,10 @@
 // The board, the demo, and planning a month, quarter or year.
 import assert from 'node:assert/strict'
 import {describe, it} from 'node:test'
-import {fileURLToPath} from 'node:url'
-import {denverISODate, quarterlyHeading, todayDenver} from '../lib/logic.js'
+import {denverISODate, quarterlyHeading, todayDenver, weekKey} from '../lib/logic.js'
 import {DESKTOP, PASSWORD, PHONE, inDays, open, raw, skip, startAt, useChrome} from '../test-support/browser.js'
 
-const PHOTO = fileURLToPath(new URL('../public/icon-512.png', import.meta.url))
-const ROOMS = ['ideas', 'habits', 'priorities', 'roles', 'quarterly', 'goals', 'mission', 'accomplished', 'vision', 'bucket']
+const ROOMS = ['ideas', 'habits', 'priorities', 'roles', 'quarterly', 'goals', 'accomplished', 'bucket']
 const AREAS = ['physical', 'spiritual', 'financial', 'relational', 'individual', 'other']
 
 describe('board in a browser', {skip, concurrency: 4}, () => {
@@ -180,12 +178,7 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
       await page.has('#q2', 'Plan practice')
       await page.has('.role:last-child .send', 'On matrix')
 
-      await page.enter('mission')
-      await page.click('[data-edit]', 'Edit mission')
-      await page.fill('#mission-body textarea', 'New mission')
-      await page.click('#mission-body .btn', 'Save')
       await page.reload()
-      await page.has('.mission-text', 'New mission')
       const store = await page.saved()
       assert.deepEqual(store.habits.map(x => x.id), ['reading', 'evening-walk'])
       assert.deepEqual(store.roles.map(r => [r.id, r.items]), [['role-b', ['Draft quarterly budget']], ['coach', ['Plan practice']]])
@@ -212,14 +205,14 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
       .map(e => [e.id || e.className, e.offsetWidth, e.offsetHeight]).filter(([, w, h]) => w < 44 || h < 44))
     assert.deepEqual(small.filter(([name]) => name !== 'logo'), [], 'everything is big enough to touch')
 
-    await page.enter('mission')
-    await page.click('[data-edit]', 'Edit mission')
-    await page.fill('#mission-body textarea', 'Half typed')
+    await page.enter('priorities')
+    await page.click('[data-edit]', 'Edit priorities')
+    await page.fill('#priorities-body textarea', 'Half typed')
     await page.click('.home-btn')
     await page.fill('#t-title', 'Meanwhile')
     await page.submit('#add')
     await page.settle()
-    assert.equal(await page.eval(() => document.querySelector('#mission-body textarea').value), 'Half typed')
+    assert.equal(await page.eval(() => document.querySelector('#priorities-body textarea').value), 'Half typed')
 
     await page.enter('habits')
     const cells = await page.eval(() => [...document.querySelectorAll('.habit:nth-child(3) .cell')].map(el => el.offsetLeft >= 0 && el.offsetLeft + el.offsetWidth <= innerWidth))
@@ -251,57 +244,31 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
     await page.has('.qcard h3', 'Body')
   })
 
-  it('vision tiles: starters, photo upload, lightbox, edit, reorder, delete', async t => {
-    const page = await open(t)
-    const ids = () => [...document.querySelectorAll('.vision-tile')].map(el => el.dataset.id)
-    assert.equal((await page.eval(ids)).length, 6)
-    await page.enter('vision')
+  it('the line under the numbers leads to the next move, and the knobs run from today to someday', async t => {
+    const task = (id, title, due = '') => ({id, title, due, done: false, doneOn: null, doneQuadrant: null, important: true, area: 'other', project: '', role: '', reason: '', createdAt: ''})
+    const items = ['a', 'b', 'c'].map(id => ({roleId: id, role: id, taskId: id, action: `Action ${id}`}))
+    const store = {...JSON.parse(raw), roles: [], tasks: [task('rent', 'Pay rent', denverISODate()), ...items.map(i => task(i.taskId, i.action))]}
+    for (const size of [DESKTOP, PHONE]) {
+      const page = await open(t, {size, store})
+      await page.has('#next', 'Clear Do now, then plan your week.')
+      await page.click('#next')
+      await page.until('Do now opened', () => document.querySelector('.q[data-q="1"]').dataset.shape === 'open')
+      await page.click('[data-id="rent"] input')
+      await page.has('#next', 'Do now is clear. Plan your week.')
+      await page.click('#next')
+      await page.until('the planner opened', () => !!document.querySelector('.planner')?.checkVisibility())
 
-    await page.click('#vision-open')
-    await page.fill('.vision-add [aria-label="Title"]', 'A photo')
-    await page.submit('.vision-add')
-    await page.has('.vision-error', 'Choose a photo to upload.')
-    const {root} = await page.cdp('DOM.getDocument')
-    const {nodeId} = await page.cdp('DOM.querySelector', {nodeId: root.nodeId, selector: '.vision-add .vision-file'})
-    await page.cdp('DOM.setFileInputFiles', {nodeId, files: [PHOTO]})
-    await page.submit('.vision-add')
-    await page.has('.vision-tile:nth-child(7)', 'A photo')
-    await page.until('form closed', () => !document.querySelector('.vision-add'))
-    assert.match((await page.saved()).visionBoard[6].imageUrl, /^data:image\/jpeg;base64,/)
-    await page.until('photo drawn', () => {
-      const img = document.querySelector('.vision-tile img')
-      img.scrollIntoView()
-      return img.naturalWidth === 512
-    })
-
-    await page.click('#vision-open')
-    await page.click('.vision-add .vision-kind', 'Image URL')
-    await page.fill('.vision-add [aria-label="Title"]', 'Linked')
-    await page.fill('.vision-add [type=url]', 'http://example.com/a.jpg')
-    await page.submit('.vision-add')
-    await page.has('.vision-error', 'Paste an https:// image URL.')
-    await page.click('.vision-add .btn', 'Cancel')
-
-    await page.click('[data-id="vision-health"] .icon', 'Move Health & Energy left')
-    await page.until('moved', () => document.querySelector('.vision-tile').dataset.id === 'vision-health')
-    await page.click('[data-id="vision-health"]')
-    await page.has('#lightbox .hint', '1 of 7')
-    await page.click('#lightbox .btn', 'Edit')
-    await page.fill('#lightbox [aria-label="Title"]', 'Strong')
-    await page.click('#lightbox .btn', 'Save')
-    await page.has('#lightbox h3', 'Strong')
-    await page.click('#lightbox .btn', 'Move right')
-    await page.has('#lightbox .hint', '2 of 7')
-    await page.settle()
-    await page.eval(() => document.querySelector('#lightbox .btn').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})))
-    await page.until('closed', () => document.querySelector('#lightbox').hidden)
-    await page.click('[data-id="vision-focus"]')
-    await page.click('#lightbox .btn', 'Delete')
-    await page.reload()
-    const after = await page.eval(ids)
-    assert.equal(after[0], 'vision-health')
-    assert.equal(after.length, 6)
-    assert.ok(!after.includes('vision-focus'))
+      const planned = await open(t, {size, store: {...store, tasks: store.tasks.slice(1), weeklyPlans: {[weekKey(todayDenver())]: {savedAt: '2027-01-01T00:00:00.000Z', items}}}})
+      await planned.has('#next', 'Do now is clear. Work on your week.')
+      await planned.click('#next')
+      await planned.until('the week opened', () => !!document.querySelector('.week-list.open'))
+      for (const id of ['a', 'b', 'c']) await planned.click(`.commit input[data-k$=":${id}"]`)
+      await planned.has('#next', 'All clear. Enjoy the day.')
+      assert.equal(await planned.eval(() => document.querySelector('#next').disabled), true)
+    }
+    const wide = await open(t)
+    const order = () => [...document.querySelectorAll('.stone')].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map(el => el.dataset.room).join()
+    await wide.until('the knobs stand in order', `want => (${order})() === want && [...document.querySelectorAll('.stone')].every(el => el.getBoundingClientRect().top > 0)`, ROOMS.join())
   })
 
   it('settings change the color and the light at once, keep them on this device, and touch no data', async t => {
@@ -629,6 +596,7 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
       assert.deepEqual(await page.eval(shown), [key])
       assert.equal(await page.eval(() => document.querySelector('#home').inert), true)
       assert.equal(await page.eval(() => document.activeElement.tagName), 'H2')
+      assert.match(await page.text(`.room[data-room="${key}"] .reason`), /^[A-Z][^.]+\. [A-Z].+\.$/, 'it says when to come, and why')
     }
     await page.click('.room-nav [aria-label="On to Ideas"]')
     await page.until('round to the first', () => !document.querySelector('.room[data-room="ideas"]').hidden && document.querySelector('.room[data-room="bucket"]').hidden)
@@ -769,7 +737,7 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
       const before = JSON.stringify(await page.saved())
       const press = key => page.cdp('Input.dispatchKeyEvent', {type: 'keyDown', key, code: key})
       const slide = n => page.until(`slide ${n}`, i => document.querySelectorAll('.pips button')[i]?.getAttribute('aria-current') === 'true', n)
-      await page.has('.slides', 'Everything rests small. Touch it and it opens.')
+      await page.has('.slides', 'Loud things win by default.')
       assert.equal(await page.eval(() => document.querySelector('#app').inert), true)
       const words = await page.eval(() => [...document.querySelectorAll('.slide>p')].map(p => p.textContent.split(/\s+/).length))
       assert.ok(words.length === 4 && words.every(n => n <= 25), String(words))
@@ -812,7 +780,7 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
       assert.equal(await page.eval(() => !!document.querySelector('.slides, .tour')), false, 'it does not come back')
       await page.click('#settings-btn')
       await page.click('#demo-btn')
-      await page.has('.slides', 'Everything rests small. Touch it and it opens.')
+      await page.has('.slides', 'Loud things win by default.')
       await press('Escape')
       await page.until('closed', () => !document.querySelector('.slides'))
       assert.equal(await page.eval(() => document.activeElement.id), 'settings-btn')
@@ -935,7 +903,7 @@ describe('board in a browser', {skip, concurrency: 4}, () => {
   it('no slide is cut off in a short window', async t => {
     for (const size of [[1280, 600], [667, 375], [360, 640]]) {
       const page = await open(t, {size, firstRun: true})
-      await page.has('.slides', 'Everything rests small. Touch it and it opens.')
+      await page.has('.slides', 'Loud things win by default.')
       const cut = await page.eval(() => [...document.querySelectorAll('.slide')].map(s => s.scrollHeight - s.clientHeight))
       assert.deepEqual(cut, [0, 0, 0, 0], size.join(' x '))
     }

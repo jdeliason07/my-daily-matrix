@@ -8,7 +8,6 @@
     "quadrant": "urgent = due set and days until due <= 2 (incl. overdue); Q1 urgent+important, Q2 important, Q3 urgent only, Q4 neither. Finished tasks show only on the day finished."
   },
   "context": "",
-  "mission": "",
   "priorities": [],
   "roles": [],
   "habits": [

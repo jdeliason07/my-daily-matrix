@@ -24,7 +24,7 @@ export const HEADERS = {
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
   'X-Robots-Tag': 'noindex, nofollow, noarchive',
-  'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src 'self' data: https:; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+  'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src 'self' data:; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
   'Cache-Control': 'no-store',
 }
 
@@ -304,7 +304,7 @@ export function createServer(options = {}) {
       json(res, 200, await withLock(() => commitStore(driver, body.store, body.baseSha)))
     } catch (err) {
       if (err.code === 'invalid') return json(res, 400, {error: 'That save was rejected.'})
-      if (err.code === 'too_large') return json(res, 413, {error: 'That save is too large. Use a smaller photo.'})
+      if (err.code === 'too_large') return json(res, 413, {error: 'That save is too large. Shorten or remove something first.'})
       if (err.code === 'conflict' && err.store) {
         return json(res, 409, {error: 'conflict', store: err.store, sha: err.sha, conflicts: err.conflicts})
       }
@@ -399,10 +399,8 @@ export function createServer(options = {}) {
 
     if (req.method === 'GET') {
       if (Object.hasOwn(STATIC, url.pathname)) return sendFile(res, ...STATIC[url.pathname])
-      const photo = /^\/vision\/([a-z0-9-]+\.jpg)$/.exec(url.pathname)
       const spoken = /^\/voice\/([a-z0-9]+\.mp3)$/.exec(url.pathname)
       if (spoken) return sendFile(res, `public/voice/${spoken[1]}`, 'audio/mpeg', KEEP)
-      if (photo) return sendFile(res, `public/vision/${photo[1]}`, 'image/jpeg', KEEP)
     }
     notFound(res)
   }

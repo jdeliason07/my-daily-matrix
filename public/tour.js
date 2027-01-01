@@ -4,7 +4,7 @@
 import {arrive, calm, move} from '/alive.js'
 import {GLYPHS} from '/glyphs.js'
 
-const SEEN = 'daily-matrix-demo-seen-2' // the second look; everyone gets shown around once more
+const SEEN = 'daily-matrix-demo-seen-3' // now it explains why, so everyone sees it once more
 const phone = matchMedia('(max-width: 860px)')
 
 const el = (html) => {
@@ -18,38 +18,38 @@ const draw = name => `<svg class="glyph g-${name}" viewBox="0 0 48 48">${GLYPHS[
 // Sample content lives in these pictures only.
 const SLIDES = [
   {
-    title: 'Everything rests small. Touch it and it opens.',
-    body: 'Your whole life on one screen. Touch something and it answers.',
-    art: '<div class="show-word"><span>o</span><span>p</span><span>e</span><span>n</span></div>',
+    title: 'Loud things win by default.',
+    body: 'Whatever shouts gets your day. What matters most is usually quiet, so it waits. This board is here to reverse that.',
+    art: '<div class="show-word"><span>l</span><span>o</span><span>u</span><span>d</span></div>',
   },
   {
-    title: 'Four groups, one to protect.',
-    body: 'Add a task and it lands where its date and importance say. Hold one and carry it to change your mind.',
+    title: 'Do now keeps you afloat. Schedule changes your life.',
+    body: 'Clear Do now, then spend your time in Schedule. Important things done early never turn into emergencies.',
     art: '<div class="show-four"><i></i><i></i><i></i><i></i></div>',
   },
   {
-    title: 'Seven days close the ring.',
-    body: 'Tap a habit when you keep it. A segment lights for each day in a row.',
-    art: `<div class="show-row">${draw('habits')}${draw('habits')}${draw('habits')}</div>`,
+    title: 'Once a week, you choose.',
+    body: 'Plan asks which roles need you, and one action for each. They go in Schedule before the week fills itself up.',
+    art: `<div class="show-row">${draw('roles')}${draw('roles')}${draw('roles')}</div>`,
   },
   {
-    title: 'Every knob is a door.',
-    body: 'Ideas, goals, roles, vision and more. Throw them around, then tap one to walk in. The big one plans your week.',
-    art: `<div class="show-row stones">${draw('ideas')}${draw('goals')}${draw('vision')}${draw('bucket')}</div>`,
+    title: 'Then each day is simple.',
+    body: 'Clear what is urgent, do one thing from your week, keep your habits. The other knobs can wait until you plan.',
+    art: `<div class="show-row stones">${draw('ideas')}${draw('habits')}${draw('goals')}${draw('bucket')}</div>`,
   },
 ]
 
 const STEPS = [
-  {at: ['#sentence'], title: 'Your day in one line', text: 'What needs doing now, everything still open, and the habits left today. Each one is a button.'},
+  {at: ['#next'], title: 'Not sure what to do? Read this', text: 'This line always names your next move. Tap it to go there. The numbers above it are buttons too.'},
   {at: ['#add'], title: 'Add anything', text: 'Type it, then say if it is a task, an idea or a someday. For a task, pick a day and watch which group lights up.'},
-  {at: ['.q[data-q="2"]'], group: 2, title: 'Schedule is the one to protect', text: 'Important, not urgent yet. Anything overdue or due within 2 days is urgent, so tasks move from here into Do now on their own.'},
+  {at: ['.q[data-q="2"]'], group: 2, title: 'Schedule is the one to protect', text: 'Important, not urgent yet. Anything overdue or due within 2 days is urgent, so a task left here moves into Do now on its own. Finish it first.'},
   {at: ['.q[data-q="2"] .task', '#matrix'], group: 2, title: 'Open a task, or carry it',
     text: 'Tap the circle when it is done. Tap the words to change its day, role or importance. Hold and drag it to another group.',
     empty: 'Your tasks will appear in these four groups. Tap one to change its day, role or importance, or drag it to another group. Add one to begin.'},
   {at: ['#pick'], title: 'Can’t decide?', text: 'Roll the die. It picks from Do now first, then Schedule.'},
   {at: ['#today-habits'], title: 'Today’s habits', text: 'Tap to keep one. The number is your streak, and the ring fills with it.'},
-  {at: ['#stones'], title: 'Everything else', text: 'Each knob opens a room: ideas, habits, priorities, roles, goals, your mission, your wins, your vision board and your bucket list.'},
-  {at: ['#plan-btn'], title: 'Plan from here', text: 'Tap it to plan your week, in ten minutes or a full session, or your month, quarter or year. The ring around it fills as you finish today.'},
+  {at: ['#stones'], title: 'Ignore most of these today', text: 'Ideas and habits are for any day. The rest are for when you plan. Each one opens with when to use it and why.'},
+  {at: ['#plan-btn'], title: 'Once a week, press this', text: 'Ten minutes, or a full session, to choose what goes in Schedule. It plans a month, quarter or year too. The ring fills as you finish today.'},
 ]
 
 export function createDemo({openGroup, closeAll, writeSomething, cover = () => {}}) {

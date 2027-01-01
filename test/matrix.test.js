@@ -66,8 +66,8 @@ test('six-week chart', () => {
   assert.deepEqual(L.weekShare(store, '2026-12-06'), {n: 1, q2: 1, pct: 1}, 'complete records win over the total')
   const week = L.weekShare(store, '2026-12-13')
   assert.deepEqual([week.n, week.q2], [3, 1], 'a task in both lists counts once')
-  assert.equal(L.q2Label(week), 'Q2 share this week: 33%, aiming for 65%')
-  assert.equal(L.q2Label({pct: null}), 'Q2 share this week: none done yet')
+  assert.equal(L.q2Label(week), 'From Schedule this week: 33%, aiming for 65%')
+  assert.equal(L.q2Label({pct: null}), 'From Schedule this week: nothing finished yet')
 })
 
 test('habit streaks and linked activity', () => {
@@ -186,7 +186,6 @@ for (const [key, item] of [
   ['quarterlyGoals', id => ({id, name: id, goals: []})],
   ['ideas', id => ({id, text: id})],
   ['bucketList', id => ({id, text: id, note: '', done: false, doneOn: null})],
-  ['visionBoard', quote],
   ['plans', id => ({id, horizon: 'week', start: '2026-12-13', end: '2026-12-19', wins: []})],
 ]) {
   test(`${key}: merges both sides, saves, and survives a save that omits it`, async () => {
@@ -230,30 +229,34 @@ test('a habit check merges onto a newer task edit', async () => {
   assert.equal(store.habitlog['2026-12-16'].done.reading, true)
 })
 
-test('starter tiles seed only a board that never existed', async () => {
-  const board = (store, fallback) => L.ensureVisionBoard(store, fallback).visionBoard
-  assert.deepEqual(board({}).map(t => t.id), L.STARTER_VISION_BOARD.map(t => t.id))
-  assert.deepEqual(board({visionBoard: []}), [])
-  assert.deepEqual(board({}, {visionBoard: [quote('mine')]}).map(t => t.id), ['mine'])
-  assert.throws(() => L.assertStore({...fixture(), visionBoard: {}}), {code: 'invalid'})
-
-  // Two devices opened the unseeded file; one emptied the board, the other edited a task.
-  const driver = driverFor(fixture())
+test('a mission and vision board saved by an older version are left exactly as they were', async () => {
+  const tiles = [{...quote('mine'), kind: 'image', imageUrl: 'https://example.com/a.png'}]
+  const driver = driverFor({...fixture(), mission: 'Kept', visionBoard: tiles})
   const {sha} = await driver.get()
-  const seen = L.fillStore(fixture())
-  await commitStore(driver, edit(seen, s => { s.visionBoard = [] }), sha, NOW)
-  await commitStore(driver, edit(seen, s => { s.mission = 'Other device' }), sha, NOW)
-  assert.deepEqual((await saved(driver)).visionBoard, [])
+  await commitStore(driver, edit(L.fillStore(await saved(driver)), s => { s.tasks[0].title = 'Newer' }), sha, NOW)
+  const store = await saved(driver)
+  assert.deepEqual([store.tasks[0].title, store.mission, store.visionBoard], ['Newer', 'Kept', tiles])
+  assert.equal('visionBoard' in L.fillStore(fixture()), false, 'and a board without one never gets one')
 })
 
-test('vision image rules', () => {
-  const ok = ['/vision/name.jpg', 'https://example.com/a.png', 'data:image/jpeg;base64,AAAA']
-  const bad = ['', 'http://example.com/a.png', 'javascript:alert(1)', 'data:text/html;base64,AAAA', '/vision/../a.jpg', `https://example.com/${'a'.repeat(L.VISION_IMAGE_MAX)}`]
-  for (const url of ok) assert.equal(L.isVisionImageUrl(url), true, url)
-  for (const url of bad) assert.equal(L.isVisionImageUrl(url), false, url.slice(0, 40))
-  for (const imageUrl of bad.slice(1)) {
-    assert.throws(() => L.assertStore({...fixture(), visionBoard: [{...quote('x'), kind: 'image', imageUrl}]}), {code: 'invalid'})
-  }
+test('the next move: clear Do now, then the week, and plan a week when there is none', () => {
+  const task = (id, due = '', more = {}) => ({id, title: id, due, done: false, important: true, ...more})
+  const week = (key, ...ids) => ({[key]: {savedAt: 'x', items: ids.map(taskId => ({taskId}))}})
+  const move = (tasks, weeklyPlans) => { const {to, text} = L.nextMove({tasks, weeklyPlans}, DAY); return [to, text] }
+  const [urgent, later] = [task('urgent', '2026-12-16'), task('later')]
+  const finished = {...later, done: true, doneOn: '2026-12-16', doneQuadrant: 2}
+  const planned = week('2026-12-13', 'later')
+
+  assert.deepEqual(move([urgent, later]), [1, 'Clear Do now, then plan your week.'], 'a busy day still says the week is not planned')
+  assert.deepEqual(move([later]), ['plan', 'Do now is clear. Plan your week.'])
+  assert.deepEqual(move([]), ['plan', 'Do now is clear. Plan your week.'])
+  assert.deepEqual(move([later], week('2026-12-06', 'later')), ['plan', 'Do now is clear. Plan your week.'], 'last week does not count')
+  assert.deepEqual(move([urgent, later], planned), [1, 'Clear Do now, then work on your week.'])
+  assert.deepEqual(move([later], planned), ['week', 'Do now is clear. Work on your week.'])
+  assert.deepEqual(move([finished, task('other')], planned), [2, 'Do now is clear. Pick one from Schedule.'])
+  assert.deepEqual(move([later], week('2026-12-20', 'later')), [2, 'Do now is clear. Pick one from Schedule.'], 'only next week is planned')
+  assert.deepEqual(move([urgent, finished], planned), [1, 'Clear Do now, then you’re done.'])
+  assert.deepEqual(move([finished], planned), ['', 'All clear. Enjoy the day.'])
 })
 
 test('a store over the size limit is refused', async () => {

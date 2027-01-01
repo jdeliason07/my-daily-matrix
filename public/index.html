@@ -62,6 +62,7 @@
     <div class="lead">
       <h1 id="headline"></h1>
       <p id="sentence"></p>
+      <button type="button" id="next"></button>
     </div>
 
     <form id="add">
@@ -131,21 +132,10 @@
       <div class="areas" id="areas"></div>
     </section>
 
-    <section class="room" data-room="mission" aria-labelledby="r-mission" hidden>
-      <div class="room-head"><h2 id="r-mission">Mission</h2><button type="button" class="btn" data-edit="mission" aria-label="Edit mission">Edit</button></div>
-      <div id="mission-body"></div>
-    </section>
-
     <section class="room" data-room="accomplished" aria-labelledby="r-accomplished" hidden>
       <div class="room-head"><h2 id="r-accomplished">Accomplished</h2><p id="win-count"></p></div>
-      <div class="trend" id="trend"><svg id="s-trend" viewBox="0 0 132 34" role="img" aria-label="Quadrant II share, last six weeks"></svg><p id="s-q2"></p></div>
+      <div class="trend" id="trend"><svg id="s-trend" viewBox="0 0 132 34" role="img" aria-label="Share of finished tasks that came from Schedule, last six weeks"></svg><p id="s-q2"></p></div>
       <div id="wins-body"></div>
-    </section>
-
-    <section class="room" data-room="vision" aria-labelledby="r-vision" hidden>
-      <div class="room-head"><h2 id="r-vision">Vision</h2><button type="button" class="btn" id="vision-open">Add to Vision Board</button></div>
-      <div id="vision-add"></div>
-      <div id="vision-body"></div>
     </section>
 
     <section class="room" data-room="bucket" aria-labelledby="r-bucket" hidden>
@@ -171,7 +161,6 @@
   </div>
 </div>
 <div id="undo" role="status" hidden></div>
-<div class="vision-lightbox" id="lightbox" hidden><div class="vision-dialog" id="lightbox-dialog" role="dialog" aria-modal="true" aria-label="Vision board tile" tabindex="-1"></div></div>
 <canvas id="fx" aria-hidden="true"></canvas>
 
 <script type="module" src="/app.js"></script>

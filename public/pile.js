@@ -4,7 +4,7 @@ import {calm} from '/alive.js'
 const GRAVITY = 2300
 const STEP = 1 / 120 // seconds; a slow phone takes more steps per frame, so stones always fall at the same speed
 
-export function createPile(host, {sunSize}) {
+export function createPile(host, {sunSize, inOrder = false}) {
   let bodies = []
   let width = 0
   let height = 0
@@ -164,7 +164,8 @@ export function createPile(host, {sunSize}) {
       bodies = elements.map(el => ({el, x: 0, y: 0, vx: 0, vy: 0, r: 40, rest: 40, want: 40, tilt: 0, thrown: 0}))
       measure()
       bodies.forEach((b, i) => {
-        b.x = b.r + ((i * 0.382 + 0.08) % 1) * (width - b.r * 2)
+        const along = inOrder ? i / Math.max(1, bodies.length - 1) : (i * 0.382 + 0.08) % 1 // left to right, or scattered
+        b.x = b.r + along * (width - b.r * 2)
         b.y = -b.r - i * b.r * 1.5
         b.el.addEventListener('pointerdown', event => drag(event, b))
         b.el.addEventListener('pointerenter', event => {
